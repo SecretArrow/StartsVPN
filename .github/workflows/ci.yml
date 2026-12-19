@@ -1,0 +1,313 @@
+# StarsVPN (STV) — pull-request and main-branch CI.
+#
+# Status note (honest): this pipeline is authored and YAML-validated in the
+# development sandbox but has NOT been executed there (no GitHub, no Android
+# SDK, no runners). Its first real run happens on GitHub after push.
+#
+# Conventions:
+# - Actions are pinned by major release tag (e.g. actions/checkout@v4) as a
+#   proposal; the target policy is full SHA-pinning (see
+#   docs/security/SUPPLY_CHAIN.md, open item SC-1).
+# - Every workflow/job declares an explicit `permissions:` block. PR jobs get
+#   the minimum (contents: read); release elevation lives only in
+#   release.yml job scope.
+# - Concurrency groups cancel superseded runs per branch/PR.
+# - Untrusted-PR safety: pull_request_target is never used; caches are keyed
+#   per branch and never written from fork PRs (cache write is restricted to
+#   non-fork refs, read-only for forks).
+
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'node/**'
+      - 'clients/android-kotlin/**'
+      - 'protocol/**'
+      - 'docs/**'
+      - 'scripts/**'
+      - '.github/workflows/ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'node/**'
+      - 'clients/android-kotlin/**'
+      - 'protocol/**'
+      - 'docs/**'
+      - 'scripts/**'
+      - '.github/workflows/ci.yml'
+
+# Default token permissions for every job in this file: read-only.
+permissions:
+  contents: read
+
+concurrency:
+  # One in-flight run per ref; newer pushes cancel superseded runs.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  # ---------------------------------------------------------------
+  # Change detection: computes which areas a PR/push touched so jobs run
+  # only for the directories they own (per-directory CI scoping).
+  # ---------------------------------------------------------------
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      kotlin: ${{ steps.filter.outputs.kotlin }}
+      protocol: ${{ steps.filter.outputs.protocol }}
+      docs: ${{ steps.filter.outputs.docs }}
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@v4
+      - name: Filter paths per area
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            rust:
+              - 'node/rust-production/**'
+            kotlin:
+              - 'clients/android-kotlin/**'
+            protocol:
+              - 'protocol/**'
+              - 'node/rust-production/**'
+            docs:
+              - 'docs/**'
+              - 'scripts/**'
+
+  # ---------------------------------------------------------------
+  # Rust workspace: format, lint, unit tests.
+  # `cargo test -j1` keeps peak memory low so GitHub-hosted 2-core
+  # runners do not OOM on link-heavy integration test binaries; the
+  # tradeoff is wall-clock time, accepted deliberately.
+  # ---------------------------------------------------------------
+  rust-check:
+    name: Rust fmt + clippy + tests (node/rust-production)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    timeout-minutes: 45
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install cargo-deny (policy checks)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      - name: Cache cargo registry and target dir (main/push only)
+        if: github.event_name == 'push'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            node/rust-production/target
+          key: rust-${{ runner.os }}-${{ hashFiles('node/rust-production/**/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
+
+      # Fork PRs never write to this cache; they get no restore either, so an
+      # untrusted PR cannot poison the cache that main-branch builds reuse.
+      - name: Cache cargo registry and target dir (PR, same-repo branches only)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            node/rust-production/target
+          key: rust-${{ runner.os }}-pr-${{ github.event.pull_request.head.ref }}-${{ hashFiles('node/rust-production/**/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
+
+      - name: Verify committed lockfiles exist
+        working-directory: node/rust-production
+        run: |
+          set -euo pipefail
+          test -f Cargo.lock || { echo "::error::node/rust-production/Cargo.lock is missing; lockfiles must be committed (see docs/security/SUPPLY_CHAIN.md)"; exit 1; }
+
+      - name: cargo fmt --check
+        working-directory: node/rust-production
+        run: cargo fmt --all --check
+
+      - name: cargo clippy
+        working-directory: node/rust-production
+        run: cargo clippy --workspace --all-targets --locked
+
+      - name: cargo test (-j1 to bound runner memory)
+        working-directory: node/rust-production
+        run: cargo test --workspace --locked -j 1
+
+      - name: cargo deny check (licenses and sources policy)
+        working-directory: node/rust-production
+        run: cargo deny check licenses sources
+
+  # ---------------------------------------------------------------
+  # Android client: assemble debug build + JVM unit tests.
+  # Path-filtered via the changes job: runs only when
+  # clients/android-kotlin changes.
+  # The sandbox authoring this file has no Android SDK; this job is
+  # written to run on GitHub-hosted runners only and has never run here.
+  # ---------------------------------------------------------------
+  kotlin-check:
+    name: Kotlin assembleDebug + unit tests (clients/android-kotlin)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: changes
+    if: needs.changes.outputs.kotlin == 'true'
+    timeout-minutes: 60
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle with dependency-graph and cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          # Dependency submission feeds the GitHub dependency graph used by
+          # Dependabot / dependency review on PRs.
+          dependency-graph: submit-and-verify
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Gradle wrapper validation
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: assembleDebug
+        working-directory: clients/android-kotlin
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Unit tests
+        working-directory: clients/android-kotlin
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+  # ---------------------------------------------------------------
+  # Docs structure lint. Small python script checked into scripts/ci/.
+  # ---------------------------------------------------------------
+  docs-lint:
+    name: Markdown structure lint (docs/)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@v4
+
+      - name: Run markdown structure check
+        run: python3 scripts/ci/docs_lint.py docs
+
+      - name: Workflow YAML parse check (self-check)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import yaml, pathlib, sys
+          bad = 0
+          for p in sorted(pathlib.Path('.github/workflows').glob('*.yml')):
+              try:
+                  yaml.safe_load(p.read_text())
+                  print(f"OK   {p}")
+              except Exception as e:
+                  bad += 1
+                  print(f"FAIL {p}: {e}")
+          sys.exit(1 if bad else 0)
+          PY
+
+  # ---------------------------------------------------------------
+  # Protocol vectors: the Rust vector selftest from starsvpn-cli
+  # (the conformance oracle shared with the Rattle research PoCs).
+  # ---------------------------------------------------------------
+  protocol-vectors:
+    name: Protocol test-vector selftest (starsvpn-cli)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: changes
+    if: needs.changes.outputs.protocol == 'true'
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run vector selftest binary
+        working-directory: node/rust-production
+        run: |
+          set -euo pipefail
+          # The starsvpn-cli crate exposes a selftest job that re-derives every
+          # protocol/test-vectors set and compares against the committed files.
+          # It is the single conformance oracle for the Rust node, the Kotlin
+          # client, and the Rattle research PoCs (gate rule, docs/architecture).
+          cargo run --locked -p starsvpn-cli --bin starsvpn-cli -- selftest vectors
+
+  # ---------------------------------------------------------------
+  # Security: cargo-audit (RustVulnDB) + cargo-deny (advisories) +
+  # gitleaks secret scan. Advisory on PRs today, promoted to blocking
+  # once a green baseline exists (see docs/ci/PIPELINES.md).
+  # ---------------------------------------------------------------
+  security-audit:
+    name: cargo-audit + cargo-deny advisories
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    timeout-minutes: 20
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@v4
+
+      - name: Install cargo-audit and cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit,cargo-deny
+
+      - name: cargo audit (vulnerability database)
+        working-directory: node/rust-production
+        run: cargo audit --deny warnings
+
+      - name: cargo deny check advisories
+        working-directory: node/rust-production
+        run: cargo deny check advisories
+
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

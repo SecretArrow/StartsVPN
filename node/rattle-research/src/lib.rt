@@ -1,0 +1,14 @@
+// Crate root: the STVP research parser library.
+//
+// STATUS: SOURCE-READY, NOT YET COMPILED (see README.md in this directory).
+//
+// Modules:
+//   parser     - the verified `require` helper (zlib example's shape)
+//   stvp_header- common-header parse/validate/serialize (spec 2.1-2.7)
+//   stvp_replay- 1024-slot sliding replay window (spec 3.5, 4.1)
+//
+// syntax per rattle/examples/zlib/format/src/lib.rt (module declarations)
+
+pub mod parser;
+pub mod stvp_header;
+pub mod stvp_replay;

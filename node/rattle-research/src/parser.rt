@@ -1,0 +1,8 @@
+// A verified precondition helper, in the shape of the zlib example.
+// syntax per rattle/examples/zlib/format/src/parser.rt (whole file)
+
+pub fn require(holds: bool) -> Option<()>
+    ensures { (input : List ℕ) → result leaving input ≡ twin.require holds input }
+{
+    if holds { Some(()) } else { None }
+}

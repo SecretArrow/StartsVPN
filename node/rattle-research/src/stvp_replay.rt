@@ -1,0 +1,217 @@
+// STVP replay-window logic in Rattle — StarsVPN research proof-of-concept.
+//
+// STATUS: SOURCE-READY, NOT YET COMPILED.
+// Same compiler situation as stvp_header.rt: the bootstrap OOMed in the 4 GiB
+// sandbox (docs/feasibility/BUILD_LOG_EXCERPT.txt), so nothing here has been
+// verified. See PROOF_OBLIGATIONS.md for every obligation in this file.
+//
+// Spec: startsvpn/docs/protocol/TRANSPORT_SPEC.md section 3.5 (1024-entry
+// sliding window per direction, per epoch) and 4.1 (REPLAY_WINDOW = 1024).
+//
+// Syntax sources:
+//   - struct with ghost invariant: rattle/docs/GUIDE.md "Invariants and models";
+//     rattle/examples/zlib/blocks/src/sink.rt (Cursor)
+//   - named ensures clauses: rattle/examples/zlib/format/src/bits.rt
+//     (`ensures twin`, `ensures fits`) and rattle/examples/zlib/blocks/src/header.rt
+//   - `if` chains returning plain values: rattle/examples/zlib/blocks/src/header.rt
+//     (run_extra), rattle/examples/zlib/format/src/zlib.rt (is_header)
+//   - labeled while: rattle/examples/zlib/blocks/src/header.rt ('same: while)
+//   - #[test]: rattle/tests/runner/checked/src/lib.rt
+//
+// Model: the window is a right edge `highest` plus a bitmap as a fixed
+// [bool; WINDOW] array indexed by distance-from-edge: slot i is set means the
+// sequence number `highest - i` was already received (i in 0..WINDOW-1). This
+// "distance from the right edge" indexing makes the slide a pure array copy
+// with a decreasing index, which is the shape the compiler proves best.
+
+use crate::parser::require;
+
+/// Replay window width (spec 4.1: REPLAY_WINDOW = 1024 packets).
+pub const WINDOW: usize = 1024;
+
+/// The per-direction, per-epoch replay state (spec 3.5).
+#[derive(Drop)]
+pub struct ReplayWindow {
+    /// Highest sequence number accepted so far (the right edge).
+    pub highest: u64,
+    /// seen[i] means seq highest - i was received, for i < WINDOW.
+    seen: [bool; WINDOW],
+    // PROOF: the full invariant is "slot i is set iff seq highest - i was
+    // received", which needs a `specs.Seen` predicate over the receive log;
+    // that spec is written when the compiler exists. The structural half the
+    // code always maintains is pinned here:
+    ghost sane: {
+        (i : ℕ) → i < types.stvp_replay-WINDOW → seen[i] ≡ false ⊎ seen[i] ≡ true
+    },
+}
+
+impl ReplayWindow {
+    /// A fresh window whose right edge starts at `highest` with every slot
+    /// unset. The first packet of an epoch uses highest = 0 and then slides.
+    pub fn new(highest: u64) -> ReplayWindow
+        ensures edge { result.highest ≡ highest }
+        ensures clear { (i : ℕ) → i < types.stvp_replay-WINDOW → result.seen[i] ≡ false }
+    {
+        ReplayWindow {
+            highest,
+            seen: [false; WINDOW],
+        }
+    }
+
+    /// Pure membership test (spec 3.5): a sequence number is inside the
+    /// window iff highest - WINDOW < seq <= highest. Inside numbers are
+    /// duplicates iff their slot is set. This is the accept-or-reject
+    /// determinism core.
+    pub fn contains(&self, seq: u64) -> bool
+        ensures {
+            result ≡ true → (self.highest - types.stvp_replay-WINDOW < seq × seq ≤ self.highest)
+        }
+    {
+        seq <= self.highest && self.highest - seq < WINDOW as u64
+    }
+
+    /// The verdict for one arriving sequence number (spec 3.5):
+    /// - above the edge: accept, the window slides right to it;
+    /// - inside, slot unset: accept and set the slot;
+    /// - inside, slot set: reject as replay;
+    /// - at or below highest - WINDOW: reject as stale.
+    /// Deterministic in `seq` for a fixed window: the same packet can never
+    /// be both accepted and rejected. The Accept arm's full characterization
+    /// ("the slot is unset") needs a spec predicate over the bitmap and is
+    /// deferred until the compiler exists; the bounds half is in `contains`.
+    pub fn classify(&self, seq: u64) -> Verdict
+    {
+        if seq > self.highest {
+            Verdict::Accept
+        } else if self.contains(seq) {
+            // PROOF: seq ≤ highest and highest - seq < WINDOW, so the index
+            // below is in bounds; the compiler must discharge this.
+            if self.seen[(self.highest - seq) as usize] {
+                Verdict::Replay
+            } else {
+                Verdict::Accept
+            }
+        } else {
+            Verdict::Stale
+        }
+    }
+
+    /// Marks `seq` as seen and slides the window so `seq` is the new right
+    /// edge. Called only after classify returned Accept for `seq`, which is
+    /// what the requires clause states. The slide copies each slot from
+    /// distance d to distance d + (seq - highest): every old slot keeps
+    /// meaning, so already-rejected numbers stay rejected (or become stale).
+    /// The full `ensures kept` ("slot d now reflects the old slot d + step")
+    /// is an AnTT predicate over the two array states, deferred until the
+    /// compiler exists; the bounds goals are pinned as PROOF comments inline.
+    pub fn slide(&mut self, seq: u64)
+        requires { seq > self.old.highest }
+        ensures edge { self.new.highest ≡ seq }
+    {
+        let step = seq - self.highest;
+        let mut d = 0;
+        'slide: while d < WINDOW {
+            // Slot d (distance from the new edge) holds the state of the old
+            // slot d + step, or false when that old distance is out of range.
+            let from = d + step as usize;
+            // PROOF: from ≥ d + 1 > 0; from may exceed WINDOW-1, in which
+            // case the branch below writes false without indexing; the
+            // bounds goals for both indexes must be discharged by the
+            // compiler.
+            self.seen[d] = if from < WINDOW { self.seen[from] } else { false };
+            d += 1;
+        }
+        // PROOF: step ≥ 1, so the loop body ran with from > d for every d;
+        // no slot read or wrote itself (self-copy), and the edge moved.
+        self.seen[0] = true;
+        // PROOF: 0 < WINDOW, in bounds.
+        self.highest = seq;
+    }
+
+    /// Marks an in-window `seq` as seen without sliding. Called only after
+    /// classify returned Accept with seq ≤ highest.
+    pub fn mark(&mut self, seq: u64)
+        requires { seq ≤ self.old.highest × self.old.highest - seq < types.stvp_replay-WINDOW }
+        ensures marked { self.new.seen[(self.new.highest - seq) as usize] ≡ true }
+        ensures rest {
+            (d : ℕ) → d < types.stvp_replay-WINDOW → d ≢ (self.new.highest - seq) as usize →
+            self.new.seen[d] ≡ self.old.seen[d]
+        }
+    {
+        let at = (self.highest - seq) as usize;
+        // PROOF: at < WINDOW by the requires clause; in bounds.
+        self.seen[at] = true;
+    }
+
+    /// The receive path for one sequence number: classify, then update.
+    /// Returns false when the packet is a replay or stale; the window is
+    /// unchanged in that case (rejected-ness is preserved).
+    pub fn admit(&mut self, seq: u64) -> bool
+        ensures {
+            result ≡ false → self.new ≡ self.old
+        }
+    {
+        match self.classify(seq) {
+            Verdict::Accept => {
+                if seq > self.highest {
+                    self.slide(seq);
+                } else {
+                    self.mark(seq);
+                }
+                true
+            }
+            Verdict::Replay => false,
+            Verdict::Stale => false,
+        }
+    }
+}
+
+/// The three ways a sequence number can be judged (spec 3.5).
+// syntax per rattle/examples/exprc/README.md (enum + match)
+pub enum Verdict {
+    Accept,
+    Replay,
+    Stale,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ReplayWindow, Verdict, WINDOW};
+
+    #[test]
+    fn duplicate_is_rejected() {
+        let mut w = ReplayWindow::new(0);
+        assert!(w.admit(0));
+        // Re-sending seq 0 must now be a replay.
+        assert!(!w.admit(0));
+    }
+
+    #[test]
+    fn stale_is_rejected() {
+        let mut w = ReplayWindow::new(0);
+        assert!(w.admit(WINDOW as u64));
+        // seq 0 is now at distance WINDOW: stale, left of the window.
+        assert!(!w.admit(0));
+    }
+
+    #[test]
+    fn gap_then_fill_is_accepted() {
+        let mut w = ReplayWindow::new(100);
+        assert!(w.admit(105));
+        // An in-window gap value arrives late: accepted once, replay after.
+        assert!(w.admit(103));
+        assert!(!w.admit(103));
+    }
+
+    #[test]
+    fn classify_is_deterministic() {
+        let w = ReplayWindow::new(5000);
+        // Same window, same seq: same verdict on every call.
+        let a = w.classify(4999);
+        let b = w.classify(4999);
+        let c = w.classify(6000);
+        assert!(a == b);
+        assert!(c == Verdict::Accept);
+        assert!(!w.admit(5000 - WINDOW as u64));
+    }
+}

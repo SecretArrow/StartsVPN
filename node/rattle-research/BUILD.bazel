@@ -1,0 +1,17 @@
+# Bazel rule for the STVP research crate (see BUILD_AND_PROVE.md).
+# syntax per rattle/examples/zlib/format/BUILD.bazel (rattle_library rule)
+#
+# This rule is what a 12-core/32 GiB machine runs after ./bootstrap.sh:
+#   bazel build //node/rattle-research:stvp
+# from the repository root that contains both the rattle/ checkout and this
+# workspace, with the rattle module mapped in MODULE.bazel (see
+# rattle/tests/outside for the upstream pattern for external Bazel modules).
+
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "stvp",
+    deps = [
+        "@rattle//library/std",
+    ],
+)

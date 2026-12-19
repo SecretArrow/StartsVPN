@@ -1,0 +1,173 @@
+# StarsVPN (STV) — Rattle proof-check pipeline (EXPERIMENTAL, NON-BLOCKING).
+#
+# Status note (honest, read before touching this file):
+#   This workflow has never been executed. The development sandbox where it
+#   was authored (2 cores / 4 GiB RAM) could not build the Rattle compiler —
+#   the bootstrap OOM-killed at Stage 0, well before any Rattle code ran
+#   (see docs/feasibility/RATTLE_FEASIBILITY.md). Upstream's own documented
+#   requirement is: "Bootstrapping the compiler takes four to six hours on
+#   12 cores with 32 GiB of memory" (rattle/README.md, Building from source),
+#   plus the x86 model checked out alongside, rustup, network access, Bash
+#   4.4+, and for full testing "32 GiB of memory and 100 GB of disk". This
+#   pipeline therefore targets a large GitHub-hosted runner or a
+#   equivalently-sized self-hosted runner (proposed: 16 cores / 64 GiB),
+#   which exceeds the upstream minimum so bootstrap and proof checks both
+#   fit in one run. FIRST RUN IS EXPECTED TO FAIL until such a runner is
+#   available and the source tree contains node/rattle-research/*.rt files
+#   with a completed bootstrap. That is the honest expected state.
+#
+# Guardrails (directive-mandated):
+#   - workflow_dispatch + weekly cron only; never attached to pull_request.
+#   - Never a required check; never blocks merge; results are advisory
+#     research signal only.
+#   - Explicitly experimental: Rattle is a research preview ("not maintained",
+#     "not security audited"); its proofs cover absence of undefined behavior
+#     under its trusted base, NOT cryptographic strength, side channels,
+#     liveness, or protocol security (threat model Section 8).
+#   - Rattle output is knowledge, never a production artifact: nothing in
+#     this job feeds release.yml, and node/rattle-research is never imported
+#     by node/rust-production.
+
+name: rattle-proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      rattle_ref:
+        description: 'Optional: Rattle compiler checkout ref (defaults to the pinned submodule/clone below)'
+        required: false
+        default: ''
+  schedule:
+    # Weekly, Sunday 03:00 UTC (off-peak for a multi-hour job).
+    - cron: '0 3 * * 0'
+
+# Minimum default; this job never needs write access to the repo.
+permissions:
+  contents: read
+
+concurrency:
+  # Never more than one Rattle run at a time (runners of this size are
+  # expensive and bootstrap is multi-hour).
+  group: rattle-proof
+  cancel-in-progress: false
+
+env:
+  RATTLE_UPSTREAM: https://github.com/A248/rattle
+  X86_MODEL_UPSTREAM: https://github.com/A248/x86-model
+
+jobs:
+  rattle-proof-check:
+    name: Bootstrap Rattle + proof-check node/rattle-research (EXPERIMENTAL)
+    runs-on:
+      - self-hosted
+      - linux
+      - x64
+      - 16-cores
+      - 64gb
+    # Large GitHub-hosted alternative if no self-hosted fleet exists:
+    #   runs-on: ubuntu-latest-16-cores   (or a runner group labeled for this)
+    # Pick one and delete the other; a 12-core/32GiB machine meets the
+    # upstream bootstrap minimum, 16-core/64GiB is proposed for headroom.
+    permissions:
+      contents: read
+    timeout-minutes: 480
+    # Advisory by construction: this job is never added to branch protection.
+    continue-on-error: true
+    steps:
+      - name: Sanity-check runner resources
+        run: |
+          set -euo pipefail
+          echo "CPUs: $(nproc)"
+          echo "RAM:  $(free -h | awk '/^Mem:/ {print $2}')"
+          echo "Disk: $(df -h / | awk 'NR==2 {print $4}') free"
+          CORES="$(nproc)"
+          if [ "${CORES}" -lt 12 ]; then
+            echo "::warning::This runner has ${CORES} cores; upstream requires 12 cores / 32 GiB to bootstrap Rattle in 4-6 hours. Expect OOM or timeout, as observed in the 2-core/4 GiB sandbox (docs/feasibility/BUILD_LOG_EXCERPT.txt)."
+          fi
+
+      - name: Checkout StarsVPN (read-only)
+        uses: actions/checkout@v4
+
+      - name: Verify research tree is non-empty
+        run: |
+          set -euo pipefail
+          if compgen -G "node/rattle-research/*.rt" > /dev/null; then
+            echo "Found Rattle sources:"
+            compgen -G "node/rattle-research/*.rt" || true
+            find node/rattle-research -name '*.rt' | head -20
+          else
+            echo "::warning::No node/rattle-research/*.rt files present yet. Nothing to proof-check; job succeeds trivially. This is the expected state until the Rattle research track lands sources."
+          fi
+
+      - name: Install Rust toolchain (bootstrap prerequisite)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Check out Rattle compiler + x86 model (pinned refs)
+        run: |
+          set -euo pipefail
+          # Pinned commit refs proposed by the release engineering owner;
+          # target policy is recording full upstream commit SHAs here
+          # (SC-2) so bootstrap is reproducible. Until refs are chosen,
+          # this clones upstream default branches, which is NOT yet
+          # reproducible — an honest, tracked gap.
+          git clone --depth 1 "${RATTLE_UPSTREAM}" rattle
+          git clone --depth 1 "${X86_MODEL_UPSTREAM}" x86-model
+          echo "Rattle checked out at:  $(git -C rattle rev-parse HEAD)"
+          echo "x86-model checked out at: $(git -C x86-model rev-parse HEAD)"
+          echo "::warning::Rattle/x86-model are not yet pinned to commit SHAs; bootstrap is not reproducible until SC-2 lands."
+
+      - name: Bootstrap the Rattle compiler (4-6 hours at 12 cores / 32 GiB, upstream-documented)
+        run: |
+          set -euo pipefail
+          cd rattle
+          # Upstream requirement quoted verbatim in PIPELINES.md: rustup,
+          # network access, Bash 4.4+, and the x86 model in ../x86-model.
+          ./bootstrap.sh build/rattle
+          echo "Bootstrap complete."
+
+      - name: Proof-check every node/rattle-research/*.rt
+        run: |
+          set -euo pipefail
+          RT_COUNT="$(find node/rattle-research -name '*.rt' | wc -l)"
+          if [ "${RT_COUNT}" -eq 0 ]; then
+            echo "No .rt sources to check; nothing done."
+            exit 0
+          fi
+          find node/rattle-research -name '*.rt' -print0 | while IFS= read -r -d '' src; do
+            echo "::group::Proof-checking ${src}"
+            rattle/build/rattle build "${src}"
+            echo "::endgroup::"
+          done
+          echo "All ${RT_COUNT} Rattle research sources proof-checked."
+
+      - name: Run shared interop vectors against each PoC
+        run: |
+          set -euo pipefail
+          # Gate rule (docs/architecture/REPO_LAYOUT.md): Rattle PoCs share
+          # the conformance oracle with the Rust production crates — the
+          # committed vector sets under protocol/test-vectors/. A PoC is
+          # stale relative to its Rust counterpart if it fails the same
+          # vectors the Rust selftest passes (ci.yml :: protocol-vectors).
+          if [ ! -d protocol/test-vectors ]; then
+            echo "::warning::protocol/test-vectors not present yet; interop vector run skipped. Expected until the protocol track commits vector sets."
+            exit 0
+          fi
+          RT_COUNT="$(find node/rattle-research -name '*.rt' | wc -l)"
+          if [ "${RT_COUNT}" -eq 0 ]; then
+            echo "No Rattle PoCs to run vectors against; skipped."
+            exit 0
+          fi
+          echo "Running interop vectors (protocol/test-vectors) against Rattle PoC binaries."
+          # Per-PoC vector harness is owned by the research track; this
+          # step is the integration point. It is intentionally left as the
+          # documented interface until the first PoC + harness lands.
+          echo "::warning::Interop vector runner lands with the first Rattle PoC harness (planned)."
+
+      - name: Publish honest summary (never gates merge)
+        if: always()
+        run: |
+          echo "=== rattle-proof summary ==="
+          echo "Status: EXPERIMENTAL / advisory. This job never blocks a merge and is never a required check."
+          echo "Scope: absence-of-undefined-behavior proofs for node/rattle-research under Rattle's documented trusted base."
+          echo "NOT claimed: cryptographic correctness, side-channel freedom, liveness, protocol/distributed-system security (threat model Section 8)."
+          echo "Runbook: docs/ci/PIPELINES.md, 'Rattle proof job' section."

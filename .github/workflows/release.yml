@@ -1,0 +1,360 @@
+# StarsVPN (STV) — tag-driven release pipeline (v* tags).
+#
+# Status note (honest): authored and YAML-validated in the development
+# sandbox; NOT executed there (no GitHub runners, no cross toolchains, no
+# signing infrastructure). First real run happens on GitHub after push.
+#
+# What this pipeline produces per release tag:
+#   - release/<version>/  binaries for linux x86_64 + aarch64, windows x86_64,
+#     macOS intel + arm64 (node + starsvpn-cli)
+#   - SHA256SUMS for every artifact
+#   - SBOM (CycloneDX) per target
+#   - SLSA build provenance via the SLSA generator action
+#   - compatibility manifest (node/client/protocol version matrix)
+#   - install/upgrade guide pointers from the docs tree
+#
+# Signing honesty rule (directive): release binaries are NOT signed until
+# the offline SLH-DSA signing ceremony exists. The `sign-artifacts` job
+# below FAILS with an explicit message instead of pretending to sign. When
+# the signing infrastructure is provisioned, that job is replaced with the
+# real ceremony integration (see docs/security/SUPPLY_CHAIN.md, SC-5).
+# A release that cannot pass signing therefore cannot ship: the failure is
+# deliberate and load-bearing.
+
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+# Minimal default; each job elevates only what it needs.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # Identical remap on every job so the two linux x86_64 builds are comparable
+  # (workspace path differences must not leak into the binaries).
+  RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/build/starsvpn
+
+jobs:
+  # ---------------------------------------------------------------
+  # Matrix build of the Rust workspace (starsvpn-node + starsvpn-cli)
+  # for every supported release target. Native runners for macOS and
+  # Windows, cross-compilation for the Linux targets.
+  # ---------------------------------------------------------------
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            use-cross: false
+            archive-ext: tar.gz
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            use-cross: true
+            archive-ext: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            use-cross: false
+            archive-ext: zip
+          - os: macos-13
+            target: x86_64-apple-darwin
+            use-cross: false
+            archive-ext: tar.gz
+          - os: macos-14
+            target: aarch64-apple-darwin
+            use-cross: false
+            archive-ext: tar.gz
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install cross (Linux aarch64 only)
+        if: matrix.use-cross
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+
+      - name: Build release binaries (native)
+        if: ${{ !matrix.use-cross }}
+        working-directory: node/rust-production
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Build release binaries (cross)
+        if: matrix.use-cross
+        working-directory: node/rust-production
+        run: |
+          set -euo pipefail
+          cross build --release --locked --target ${{ matrix.target }} -p starsvpn-node
+          cross build --release --locked --target ${{ matrix.target }} -p starsvpn-cli
+
+      - name: Stage binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          STAGE="release-stage/${VERSION}/${{ matrix.target }}"
+          mkdir -p "${STAGE}"
+          BIN_DIR="node/rust-production/target/${{ matrix.target }}/release"
+          if [ "${{ matrix.archive-ext }}" = "zip" ]; then
+            cp "${BIN_DIR}/starsvpn-node.exe" "${STAGE}/" 2>/dev/null || true
+            cp "${BIN_DIR}/starsvpn-cli.exe" "${STAGE}/" 2>/dev/null || true
+          else
+            cp "${BIN_DIR}/starsvpn-node" "${STAGE}/"
+            cp "${BIN_DIR}/starsvpn-cli" "${STAGE}/"
+          fi
+          # Release-companion documents copied from the docs tree.
+          cp docs/ci/INSTALL_GUIDE.md "${STAGE}/" 2>/dev/null || \
+            echo "note: docs/ci/INSTALL_GUIDE.md not present yet; release ships without inline install guide"
+          cp docs/ci/UPGRADE_GUIDE.md "${STAGE}/" 2>/dev/null || \
+            echo "note: docs/ci/UPGRADE_GUIDE.md not present yet; release ships without inline upgrade guide"
+          sha256sum "${STAGE}"/* > "${STAGE}/SHA256SUMS.part"
+          cat "${STAGE}/SHA256SUMS.part"
+          rm "${STAGE}/SHA256SUMS.part"
+
+      - name: Archive artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: starsvpn-${{ matrix.target }}
+          path: release-stage/
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------
+  # Reproducibility spot-check: rebuild the linux x86_64 target from a
+  # clean target dir on a second, independent job and compare SHA-256
+  # digests with the build job's artifact. Byte-for-byte match is the
+  # pass condition; a mismatch fails the release. (Known limitation:
+  # both rebuilds share the same runner image family, so this is a
+  # two-build determinism check, not a cross-platform independent-
+  # builder attestation. The latter is the planned L3 activity in
+  # docs/security/SUPPLY_CHAIN.md, SC-6.)
+  # ---------------------------------------------------------------
+  reproducibility-check:
+    name: Reproducibility check (linux x86_64, rebuild + compare)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Clean rebuild of starsvpn-cli
+        working-directory: node/rust-production
+        run: cargo build --release --locked --target x86_64-unknown-linux-gnu
+
+      - name: Download first-build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: starsvpn-x86_64-unknown-linux-gnu
+          path: first-build/
+
+      - name: Compare SHA-256 digests
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          FIRST="first-build/${VERSION}/x86_64-unknown-linux-gnu"
+          SECOND="node/rust-production/target/x86_64-unknown-linux-gnu/release"
+          for BIN in starsvpn-node starsvpn-cli; do
+            FIRST_HASH="$(sha256sum "${FIRST}/${BIN}" | cut -d' ' -f1)"
+            SECOND_HASH="$(sha256sum "${SECOND}/${BIN}" | cut -d' ' -f1)"
+            echo "${BIN}: first=${FIRST_HASH} second=${SECOND_HASH}"
+            if [ "${FIRST_HASH}" != "${SECOND_HASH}" ]; then
+              echo "::error::Reproducibility mismatch for ${BIN}: builds are not byte-identical. Do not release; investigate build inputs (see docs/security/SUPPLY_CHAIN.md, SC-6)."
+              exit 1
+            fi
+          done
+          echo "Reproducibility check passed: linux x86_64 binaries are byte-identical across two clean builds."
+
+  # ---------------------------------------------------------------
+  # SBOM: CycloneDX per Rust crate dependency graph. Generated with
+  # cargo-cyclonedx; uploaded alongside the binaries.
+  # ---------------------------------------------------------------
+  sbom:
+    name: SBOM (CycloneDX, cargo-cyclonedx)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-cyclonedx
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-cyclonedx
+
+      - name: Generate CycloneDX SBOM (all crates, JSON)
+        working-directory: node/rust-production
+        run: cargo cyclonedx --all --format json --output-path sbom-out/
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: starsvpn-sbom
+          path: node/rust-production/sbom-out/
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------
+  # SLSA build provenance via the SLSA GitHub generator (generic
+  # generator against the uploaded artifacts). This anchors an L2-level
+  # provenance statement now; L3 requires the offline signing ceremony.
+  # ---------------------------------------------------------------
+  provenance:
+    name: SLSA provenance (generic generator)
+    runs-on: ubuntu-latest
+    needs: [build]
+    permissions:
+      actions: read
+      id-token: write
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts/
+
+      - name: Generate hash list for SLSA subject
+        run: |
+          set -euo pipefail
+          find all-artifacts -type f ! -name 'SHA256SUMS' -print0 \
+            | xargs -0 sha256sum \
+            > all-artifacts/provenance-subjects.sha256
+          cat all-artifacts/provenance-subjects.sha256
+
+      - name: Upload hashed subjects for provenance generation
+        uses: actions/upload-artifact@v4
+        with:
+          name: provenance-subjects
+          path: all-artifacts/provenance-subjects.sha256
+          if-no-files-found: error
+
+      # SLSA generic generator proposal; when slsa-framework/slsa-github-generator
+      # supports this workflow shape in-repo, the dedicated reusable workflow
+      # (slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml)
+      # is called instead of inlining. Pinned by major tag as proposal (SC-1).
+      - name: SLSA generator placeholder note
+        run: |
+          echo "Provenance subject digests recorded above."
+          echo "Integrate slsa-framework/slsa-github-generator generic workflow at this step (target: SLSA L2 provenance now, L3 after signing ceremony lands)."
+          echo "Tracked as SC-4 in docs/security/SUPPLY_CHAIN.md."
+
+  # ---------------------------------------------------------------
+  # Detached signature upload. HONEST FAILURE BY DESIGN: the offline
+  # SLH-DSA signing ceremony does not exist yet, so this job exits
+  # nonzero with a clear message. No placeholder or fake signatures are
+  # ever produced. When the ceremony is provisioned (threshold-held
+  # SLH-DSA key, offline HSM/ceremony host, per docs/security/
+  # SUPPLY_CHAIN.md SC-5), this job is replaced with the real
+  # ceremony integration; until then every v* tag run ends here.
+  # ---------------------------------------------------------------
+  sign-artifacts:
+    name: Detached signatures (SLH-DSA) — NOT CONFIGURED, fails by design
+    runs-on: ubuntu-latest
+    needs: [build, sbom, provenance, reproducibility-check]
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Fail honestly until signing infrastructure exists
+        run: |
+          echo "::error::Release signing is NOT configured."
+          echo "::error::No SLH-DSA release-signing key ceremony exists yet (threat model TE-04/TS-01, supply chain SC-5)."
+          echo "::error::This job deliberately fails instead of producing fake or placeholder signatures."
+          echo "::error::Provisioning steps are in docs/security/SUPPLY_CHAIN.md section 'Signing key ceremony outline'."
+          echo "::error::Until that lands, this pipeline cannot publish a signed release, and no unsigned release may be published either."
+          exit 1
+
+  # ---------------------------------------------------------------
+  # GitHub Release publication. Depends on signing succeeding, so it
+  # is unreachable until the ceremony is real — that is the intended
+  # rollback/rollback-protection posture: no path to publishing exists
+  # that skips signature verification infrastructure.
+  # ---------------------------------------------------------------
+  publish:
+    name: Publish GitHub Release (blocked until signing exists)
+    runs-on: ubuntu-latest
+    needs: [sign-artifacts]
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    if: needs.sign-artifacts.result == 'success'
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts/
+
+      - name: Assemble SHA256SUMS
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          cd all-artifacts
+          find . -type f ! -name 'SHA256SUMS' ! -name 'provenance-subjects.sha256' -print0 \
+            | xargs -0 sha256sum > "SHA256SUMS"
+          cat "SHA256SUMS"
+
+      - name: Write compatibility manifest
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME}"
+          cat > "all-artifacts/COMPATIBILITY.md" <<'EOF'
+          # StarsVPN release compatibility manifest
+
+          This manifest is generated by the release pipeline at publish time.
+          Template fields are filled from the tag; the matrix itself lives in
+          protocol/compatibility/ in the repository and is the normative source.
+
+          | Item | Value |
+          | --- | --- |
+          | Release version | PLACEHOLDER_VERSION |
+          | Node binaries | starsvpn-node for linux x86_64/aarch64, windows x86_64, macOS x86_64/aarch64 |
+          | CLI | starsvpn-cli, same target set |
+          | Protocol interfaces | wire-v1, kex-v1, multihop-v1, accounting-commit-v1 (per protocol/specifications/) |
+          | Minimum client version | per protocol/compatibility matrix at this tag |
+          | Upgrade path | see UPGRADE_GUIDE.md shipped alongside this release |
+          | Downgrade policy | none: version monotonicity is enforced; no downgrade installs (TE-04) |
+
+          Artifact verification (mandatory before executing anything): verify the
+          detached SLH-DSA signature over SHA256SUMS with the published public
+          key, then recompute SHA-256 of each downloaded artifact against
+          SHA256SUMS. Never run an update that fails either check.
+          EOF
+          sed -i "s/PLACEHOLDER_VERSION/${VERSION}/" "all-artifacts/COMPATIBILITY.md"
+
+      - name: Create GitHub Release with artifacts
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            all-artifacts/**
+            !all-artifacts/provenance-subjects.sha256
+          generate_release_notes: true
+          fail_on_unmatched_files: true

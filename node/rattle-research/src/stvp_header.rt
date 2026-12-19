@@ -1,0 +1,339 @@
+// STVP wire-header parsing in Rattle — StarsVPN research proof-of-concept.
+//
+// STATUS: SOURCE-READY, NOT YET COMPILED.
+// The Rattle compiler could not be bootstrapped in the 4 GiB development
+// sandbox (OOM during AnTT compilation; see docs/feasibility/BUILD_LOG_EXCERPT.txt),
+// so no contract in this file has been checked by the verifier yet. See
+// BUILD_AND_PROVE.md for the hardware that the upstream README requires.
+//
+// Spec: startsvpn/docs/protocol/TRANSPORT_SPEC.md sections 2.1 (common
+// header), 2.2 (MIN_PACKET/MAX_PACKET), 2.4 (types), 2.5 (untagged hello),
+// 2.7 (extensions).
+//
+// Syntax sources, cited per construct:
+//   - fn with named `requires`/`ensures` clauses, `×`/`⊎`/`≡` propositions:
+//     rattle/examples/zlib/blocks/src/header.rt and rattle/docs/GUIDE.md
+//   - struct with ghost invariant field:
+//     rattle/docs/GUIDE.md "Invariants and models";
+//     rattle/examples/zlib/blocks/src/sink.rt (Cursor with ghost fields)
+//   - slice pattern `let &[a, b, ..] = s else { return None }`:
+//     rattle/examples/zlib/format/src/zlib.rt
+//   - rest pattern `[first, rest @ ..]`:
+//     rattle/examples/zlib/format/src/bits.rt
+//   - `mut` slice parameter:
+//     rattle/tests/programs/cat/src/main.rt (`fn write_all(mut bytes: &[u8])`)
+//   - split_at_checked:
+//     rattle/library/core/src/slice/ends.rt
+//   - u64/u16 big-endian conversions:
+//     rattle/library/core/src/num/bytes.rt (from_be_bytes/to_be_bytes)
+//   - labeled while loops ('name: while ...):
+//     rattle/examples/zlib/blocks/src/header.rt
+//   - Vec::new/push, indexing with proven bounds:
+//     rattle/examples/zlib/format/src/deflate.rt
+//   - const with type ascription:
+//     rattle/examples/zlib/blocks/src/block.rt (`const MOST_STORED: usize = 65535;`)
+//   - #[test] functions:
+//     rattle/tests/runner/checked/src/lib.rt and tests/runner/README.md
+//
+// The memory-safety style mirrors the verified zlib decoder: every indexing
+// operation sits behind a length check whose fact the compiler must prove, and
+// the parser allocates nothing until the whole size identity has been checked.
+
+use crate::parser::require;
+
+/// Wire version this parser accepts (spec 2.1: MUST be 0x01).
+pub const VERSION: u8 = 0x01;
+
+/// Session ID length in v1 (spec 2.1: sid_len MUST be 16).
+pub const SID_LEN: usize = 16;
+
+/// Fixed part of the header before the extension area (spec 2.1).
+pub const FIXED_HEADER: usize = 32;
+
+/// Whole-datagram floor: header 32 + tag 16, empty payload (spec 2.2).
+pub const MIN_PACKET: usize = 48;
+
+/// Whole-datagram ceiling (spec 2.2: MAX_PACKET = 1400).
+pub const MAX_PACKET: usize = 1400;
+
+/// AEAD tag length; absent only for CLIENT_HELLO (spec 2.5).
+pub const TAG_LEN: usize = 16;
+
+/// Largest accepted ext_count (spec 2.1: 0-8).
+pub const MAX_EXTS: u8 = 8;
+
+/// The decoded common header of one STVP packet (spec 2.1). The session ID is
+/// copied out by value so the struct owns every field and no borrow of the
+/// input packet survives the parse. `header_len` is the cursor position after
+/// the extension area (the AAD length for the later AEAD check); `packet_len`
+/// is the whole datagram length the header was parsed from.
+#[derive(Drop)]
+pub struct Header {
+    pub ver: u8,
+    pub typ: u8,
+    pub flags: u8,
+    pub sid: [u8; SID_LEN],
+    pub key_epoch: u8,
+    pub seq: u64,
+    pub payload_len: usize,
+    pub ext_count: u8,
+    /// Bytes from offset 0 through the end of the extension area.
+    pub header_len: usize,
+    /// Whole packet length the header was parsed from.
+    pub packet_len: usize,
+    ghost well_formed: {
+        (ver ≡ types.stvp_header-VERSION)
+        × (types.stvp_header-FIXED_HEADER ≤ header_len)
+        × (header_len ≤ packet_len)
+        × (packet_len ≤ types.stvp_header-MAX_PACKET)
+    },
+}
+
+/// Walks the extension area: `count` records, each `u8 ext_type`, `u8
+/// ext_len`, `ext_len` bytes (spec 2.7). Returns the walked length in bytes,
+/// or `None` if the area overruns the slice. The walk allocates nothing and
+/// never indexes past the input; every read sits behind a length check.
+// syntax per rattle/examples/zlib/format/src/bits.rt (rest pattern)
+// syntax per rattle/tests/programs/cat/src/main.rt (mut slice parameter)
+fn walk_exts(mut exts: &[u8], count: u8) -> Option<usize>
+    requires { 0 ≤ length exts.now }
+    ensures walked {
+        (result ≡ None)
+        ⊎ ((at : ℕ) → result ≡ Some at → (at ≤ length exts.old))
+    }
+{
+    if count > MAX_EXTS {
+        return None;
+    }
+    let mut left = count;
+    let mut walked = 0;
+    'exts: while left > 0 {
+        let [_, ext_len, _value @ ..] = exts else {
+            return None
+        };
+        let span = 2 + ext_len as usize;
+        // PROOF: span ≤ 257 < length bounds; the split below fails (None)
+        // instead of panicking whenever the record does not fit, so every
+        // later index is in bounds. The compiler must discharge the goals
+        // for `walked + span ≤ length exts.old` once it exists.
+        let Some((_record, rest)) = exts.split_at_checked(span) else {
+            return None
+        };
+        walked += span;
+        exts = rest;
+        left -= 1;
+    }
+    Some(walked)
+}
+
+/// Parses the fixed 32-byte header plus the extension area of one packet
+/// (spec 2.1). Returns `None` on any short datagram, wrong version, wrong
+/// sid_len, runaway extension area, or violated size identity — so a truncated
+/// or hostile packet can never drive an out-of-bounds read.
+// syntax per rattle/examples/zlib/format/src/zlib.rt (slice pattern + else)
+pub fn take_fixed(packet: &[u8]) -> Option<Header>
+    requires { 0 ≤ length packet.now }
+// PROOF: the None case is fully characterized by the checks below: a packet
+// is refused iff it is short, has a wrong version, a wrong sid_len, a
+// runaway extension area, or violates the size identity. Stating this as an
+// ensures needs a spec predicate over the raw bytes (a `specs.Refused`),
+// which only becomes writable once the compiler can be run; until then the
+// Some case below is the checked half of the contract.
+    ensures some {
+        (h : types.stvp_header.Header) → result ≡ Some h →
+        (types.stvp_header-FIXED_HEADER ≤ h.header_len)
+        × (h.header_len ≤ h.packet_len)
+        × (h.packet_len ≤ length packet.now)
+    }
+{
+    let &[ver, typ, flags, sid_len, rest @ ..] = packet else {
+        return None;
+    };
+    if ver != VERSION {
+        return None;
+    }
+    if sid_len != SID_LEN as u8 {
+        return None;
+    }
+    let Some((sid_bytes, after_sid)) = rest.split_at_checked(SID_LEN) else {
+        return None;
+    };
+    let [key_epoch, s0, s1, s2, s3, s4, s5, s6, s7, p_hi, p_lo, ext_count, exts @ ..] =
+        after_sid
+    else {
+        return None;
+    };
+    // PROOF: the pattern match above forces length after_sid ≥ 12, so all
+    // twelve element bindings are in bounds; this goal must be discharged by
+    // the compiler once it exists (same shape as the zlib `&[cmf, flg, ..]`
+    // pattern, whose goal the default tactic proves).
+    let seq = u64::from_be_bytes([s0, s1, s2, s3, s4, s5, s6, s7]);
+    let payload_len = p_hi as usize * 256 + p_lo as usize;
+    // payload_len ≤ 65535 because it is built from two bytes; the compiler
+    // must prove the cast-and-multiply stays below 2^16 + 1 arithmetic bound.
+    // PROOF: p_hi ≤ 255 × p_lo ≤ 255 → payload_len ≤ 255 * 256 + 255 = 65535.
+    let Some(walked) = walk_exts(exts, ext_count) else {
+        return None
+    };
+    let header_len = FIXED_HEADER + walked;
+    let packet_len = packet.len();
+    if packet_len < MIN_PACKET {
+        return None;
+    }
+    if packet_len > MAX_PACKET {
+        return None;
+    }
+    // The size identity of spec 2.1: header + payload + tag == packet_len.
+    // CLIENT_HELLO (type 0x01) is the only untagged packet (spec 2.5).
+    let tag = if typ == 0x01 { 0 } else { TAG_LEN };
+    if header_len + payload_len + tag != packet_len {
+        return None;
+    }
+    // PROOF: header_len ≤ packet_len here: the identity says
+    // header_len = packet_len - payload_len - tag ≤ packet_len, since both
+    // subtractions are non-negative (the equality check above passed).
+    // Copy the session ID out of the borrow so the Header owns its bytes.
+    let mut sid = [0u8; SID_LEN];
+    let mut i = 0;
+    'sid: while i < SID_LEN {
+        // PROOF: i < SID_LEN = length sid and sid_bytes has length SID_LEN
+        // by split_at_checked's ensures, so both indexes are in bounds.
+        sid[i] = sid_bytes[i];
+        i += 1;
+    }
+    Some(Header {
+        ver,
+        typ,
+        flags,
+        sid,
+        key_epoch,
+        seq,
+        payload_len,
+        ext_count,
+        header_len,
+        packet_len,
+    })
+}
+
+/// Field-level validation, independent of byte layout (spec 2.1, 2.4). Kept
+/// separate from `take_fixed` so the same rules apply to a Header that a test
+/// constructs directly, and so each rule is one small checkable contract.
+pub fn valid(h: &Header) -> bool
+    ensures {
+        result ≡ true →
+        (h.ver ≡ types.stvp_header-VERSION)
+        × (h.flags % 32 ≡ h.flags)
+        × (h.ext_count ≤ types.stvp_header-MAX_EXTS)
+        × (h.header_len ≤ h.packet_len)
+        × (h.payload_len ≤ types.stvp_header-MAX_PACKET - types.stvp_header-TAG_LEN)
+    }
+{
+    h.ver == VERSION
+        && h.flags & 0xF8 == 0
+        && h.ext_count <= MAX_EXTS
+        && h.packet_len >= MIN_PACKET
+        && h.packet_len <= MAX_PACKET
+        && h.header_len <= h.packet_len
+        && h.payload_len + FIXED_HEADER + TAG_LEN <= MAX_PACKET
+}
+
+/// Full-packet parse: fixed header, extension walk, size identity, field
+/// validation. This is the function the interop harness calls per vector of
+/// startsvpn/protocol/test-vectors/wire_vectors_v1.json.
+pub fn parse(packet: &[u8]) -> Option<Header>
+    requires { 0 ≤ length packet.now }
+    ensures {
+        (h : types.stvp_header.Header) → result ≡ Some h →
+        (types.stvp_header-MIN_PACKET ≤ h.packet_len)
+        × (h.packet_len ≤ types.stvp_header-MAX_PACKET)
+        × (h.header_len ≤ h.packet_len)
+    }
+{
+    let Some(h) = take_fixed(packet) else {
+        return None
+    };
+    require(valid(&h))?;
+    Some(h)
+}
+
+/// Serializes the fixed 32 bytes of a Header (everything before the extension
+/// area, payload and tag). The output-length contract is the encoder-side
+/// memory-safety claim: exactly FIXED_HEADER bytes, never more, never fewer,
+/// so a caller with a 32-byte buffer can always take the result.
+// syntax per rattle/library/core/src/num/bytes.rt (to_be_bytes)
+pub fn serialize_fixed(h: &Header) -> Vec<u8>
+    requires { h.payload_len ≤ 65535 }
+    ensures { length result ≡ types.stvp_header-FIXED_HEADER }
+{
+    let mut out = Vec::new();
+    out.push(h.ver);
+    out.push(h.typ);
+    out.push(h.flags);
+    out.push(SID_LEN as u8);
+    let mut i = 0;
+    'sid: while i < SID_LEN {
+        // PROOF: i < SID_LEN = length h.sid, in bounds.
+        out.push(h.sid[i]);
+        i += 1;
+    }
+    out.push(h.key_epoch);
+    let seq_bytes = h.seq.to_be_bytes();
+    let mut j = 0;
+    'seq: while j < 8 {
+        // PROOF: j < 8 = length seq_bytes, in bounds.
+        out.push(seq_bytes[j]);
+        j += 1;
+    }
+    // payload_len fits u16 by the requires clause; the cast below is exactly
+    // the obligation that clause discharges.
+    // PROOF: h.payload_len ≤ 65535 under the requires.
+    let plen = h.payload_len as u16;
+    let plen_bytes = plen.to_be_bytes();
+    let mut k = 0;
+    'plen: while k < 2 {
+        // PROOF: k < 2 = length plen_bytes, in bounds.
+        out.push(plen_bytes[k]);
+        k += 1;
+    }
+    out.push(h.ext_count);
+    // PROOF: exactly 4 + 16 + 1 + 8 + 2 + 1 = 32 bytes were pushed.
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse, serialize_fixed, Header, FIXED_HEADER};
+
+    // The JSON vector corpus is fed by the Rust harness in harness/; these
+    // #[test] functions cover the invariants the corpus cannot express
+    // without file IO. They are proved like any function when compiled.
+
+    #[test]
+    fn empty_packet_is_rejected() {
+        assert!(parse(&[]).is_none());
+    }
+
+    #[test]
+    fn short_packet_is_rejected() {
+        // 47 bytes: one below MIN_PACKET.
+        let packet = [0u8; 47];
+        assert!(parse(&packet).is_none());
+    }
+
+    #[test]
+    fn serialize_is_always_32_bytes() {
+        let h = Header {
+            ver: 1,
+            typ: 4,
+            flags: 0,
+            sid: [0; 16],
+            key_epoch: 0,
+            seq: 0,
+            payload_len: 0,
+            ext_count: 0,
+            header_len: FIXED_HEADER,
+            packet_len: FIXED_HEADER + 16,
+        };
+        assert!(serialize_fixed(&h).len() == FIXED_HEADER);
+    }
+}
