@@ -1,0 +1,43 @@
+# BUILD_LOG_EXCERPT — captured 2026-12-19 02:25 UTC from /home/z/my-project/scripts/rattle_bootstrap.log
+# Bootstrap status at capture time: FAILED at Stage 0 — cargo build of AnTT (x86_64-unknown-linux-musl) reported 'error: could not compile antt-refiner (lib)' with '(signal: 9, SIGKILL: kill)' (out-of-memory signature on this 4 GiB sandbox). bootstrap.sh wrapper processes (PID 1695) were still alive and Cargo continued building other crates, but no later stage was reached. Last 40 lines of the log follow verbatim.
+#
+    Updating crates.io index
+     Locking 1 package to highest Rust 1.99.0-nightly compatible version
+      Adding mimalloc v0.1.52 (/home/z/my-project/rattle-study/rattle/rattle/bootstrap/image/for-antt)
+ Downloading crates ...
+  Downloaded itoa v1.0.18
+  Downloaded autocfg v1.5.0
+  Downloaded num-integer v0.1.47
+  Downloaded num-bigint v0.4.6
+  Downloaded zmij v1.0.23
+  Downloaded num-traits v0.2.19
+  Downloaded serde_core v1.0.229
+  Downloaded memchr v2.8.3
+  Downloaded serde_json v1.0.151
+  Downloaded libc v0.2.189
+   Compiling libc v0.2.189
+   Compiling autocfg v1.5.0
+   Compiling num-traits v0.2.19
+   Compiling num-integer v0.1.47
+   Compiling antt-appendvec v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-appendvec)
+   Compiling antt-bytes v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-bytes)
+   Compiling num-bigint v0.4.6
+   Compiling zmij v1.0.23
+   Compiling serde_core v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling antt-ide v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-ide)
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.18
+   Compiling antt-matches v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-matches)
+   Compiling antt-values v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-values)
+   Compiling antt-tree v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-tree)
+   Compiling antt-terms v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-terms)
+   Compiling antt-text v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-text)
+   Compiling antt-refiner v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-refiner)
+   Compiling antt-elab v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-elab)
+   Compiling antt-tactics v0.0.0 (/home/z/my-project/rattle-study/rattle/antt/crates/antt-tactics)
+error: could not compile `antt-refiner` (lib)
+
+Caused by:
+  process didn't exit successfully: `/home/z/my-project/rattle-study/rattle/rattle/bootstrap/for-musl.sh /home/z/.rustup/toolchains/nightly-2026-08-15-x86_64-unknown-linux-gnu/bin/rustc --crate-name antt_refiner --edition=2024 crates/antt-refiner/src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C opt-level=3 -C linker-plugin-lto -C codegen-units=1 --warn=unused_lifetimes --warn=unused_imports --warn=unused_import_braces --warn=unsafe_op_in_unsafe_fn --deny=unsafe_code '--warn=clippy::unnecessary_trailing_comma' '--warn=clippy::unnecessary_self_imports' '--warn=clippy::unnecessary_safety_doc' --warn=unit_bindings '--warn=clippy::uninlined_format_args' --warn=unexpected_cfgs '--warn=clippy::trailing_empty_array' '--allow=clippy::too_many_arguments' '--warn=clippy::suspicious_xor_used_as_pow' --warn=static_mut_refs --warn=rust_2024_prelude_collisions --warn=rust_2024_incompatible_pat --warn=rust_2024_guarded_string_incompatible_syntax --warn=redundant_lifetimes '--warn=clippy::read_zero_byte_vec' '--warn=clippy::rc_mutex' '--warn=clippy::pathbuf_init_then_push' '--warn=clippy::path_buf_push_overwrite' '--warn=clippy::non_std_lazy_statics' --warn=non_ascii_idents '--allow=clippy::new_without_default' --warn=never_type_fallback_flowing_into_unsafe --warn=missing_unsafe_on_extern '--warn=clippy::mem_forget' --warn=macro_use_extern_crate '--allow=clippy::len_without_is_empty' --warn=keyword_idents_2024 '--warn=clippy::iter_not_returning_iterator' '--warn=clippy::invalid_upcast_comparisons' --warn=impl_trait_redundant_captures --warn=impl_trait_overcaptures --warn=explicit_outlives_requirements --warn=deprecated_safe_2024 '--warn=clippy::default_union_representation' --warn=dead_code '--warn=clippy::dbg_macro' --warn=closure_returning_async_block --warn=boxed_slice_into_iter --warn=ambiguous_negative_literals --check-cfg 'cfg(antt_all_shared)' --check-cfg 'cfg(antt_any_unix)' --check-cfg 'cfg(antt_audit_comparisons)' --check-cfg 'cfg(antt_audit_read_back)' --check-cfg 'cfg(antt_kept_types_probe)' --check-cfg 'cfg(antt_lower_at_once)' --check-cfg 'cfg(antt_plain_way)' --check-cfg 'cfg(antt_recheck)' --check-cfg 'cfg(antt_second_reading)' --check-cfg 'cfg(bazel_build)' -C overflow-checks=on --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=aefc7b629bf3c7cb -C extra-filename=-fbb832912967bcf4 --out-dir /home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/antt-refiner/fbb832912967bcf4/out --target x86_64-unknown-linux-musl -C strip=debuginfo -L dependency=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/antt-matches/a1e32ef93177bb56/out -L dependency=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/antt-tree/c68ef3d9b94c48f2/out -L dependency=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/antt-values/ff5c6d5b6dcbc694/out -L dependency=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/libc/9d735d4e91d0886e/out -L dependency=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/num-bigint/783c2489ee15cb69/out -L dependency=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/num-integer/2e547af7d2a074ea/out -L dependency=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/num-traits/3b92c1b04cd50283/out -L dependency=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/release/build/antt-refiner/fbb832912967bcf4/out --extern antt_matches=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/antt-matches/a1e32ef93177bb56/out/libantt_matches-a1e32ef93177bb56.rmeta --extern antt_tree=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/antt-tree/c68ef3d9b94c48f2/out/libantt_tree-c68ef3d9b94c48f2.rmeta --extern antt_values=/home/z/my-project/rattle-study/rattle/rattle/build/cargo/x86_64-unknown-linux-musl/release/build/antt-values/ff5c6d5b6dcbc694/out/libantt_values-ff5c6d5b6dcbc694.rmeta -Cllvm-args=-opt-disable=ipsccp,argpromotion -Cllvm-args=-opt-bisect-verbose=false` (signal: 9, SIGKILL: kill)
+warning: build failed, waiting for other jobs to finish...

@@ -1,0 +1,147 @@
+==============================================================================
+SECTION 1 - INITIAL ALLOCATION (fixed by master directive)
+==============================================================================
+Bucket                         Share %            STV
+Provider Rewards                 40.0%      8,400,000
+Ecosystem & Community            15.0%      3,150,000
+Treasury                         15.0%      3,150,000
+Team & Contributors              12.0%      2,520,000
+Early Community                  10.0%      2,100,000
+Liquidity                         5.0%      1,050,000
+Security & Research               3.0%        630,000
+------------------------------------------------------------------------------
+TOTAL                           100.0%     21,000,000
+
+CHECK: allocation sum = 21,000,000 STV (required 21,000,000) -> PASS
+CHECK: allocation percent sum = 100.0% (required 100.0%) -> PASS
+
+==============================================================================
+SECTION 2 - PROVIDER REWARD EMISSION SCHEDULE (initial proposal)
+==============================================================================
+Linear decline: year 1 = 15% of pool, year 10 = 3% of pool, step = 112,000 STV/yr
+Year   Emission STV   % of pool   Monthly avg STV   Cumulative STV  % of pool cum.
+   1      1,260,000      15.00%           105,000        1,260,000          15.00%
+   2      1,148,000      13.67%            95,666        2,408,000          28.67%
+   3      1,036,000      12.33%            86,333        3,444,000          41.00%
+   4        924,000      11.00%            77,000        4,368,000          52.00%
+   5        812,000       9.67%            67,666        5,180,000          61.67%
+   6        700,000       8.33%            58,333        5,880,000          70.00%
+   7        588,000       7.00%            49,000        6,468,000          77.00%
+   8        476,000       5.67%            39,666        6,944,000          82.67%
+   9        364,000       4.33%            30,333        7,308,000          87.00%
+  10        252,000       3.00%            21,000        7,560,000          90.00%
+------------------------------------------------------------------------------
+10-year cumulative emission : 7,560,000 STV (90.0% of pool)
+Post-year-10 reserve        : 840,000 STV (10.0% of pool)
+
+CHECK: cumulative 10-yr emission 7,560,000 <= pool 8,400,000 -> PASS
+CHECK: max cumulative at any year (7,560,000) never exceeds 8,400,000 -> PASS
+KEY FIGURES: Year 1 = 1,260,000 STV (cum 1,260,000); Year 5 = 812,000 STV (cum 5,180,000); Year 10 = 252,000 STV (cum 7,560,000)
+
+==============================================================================
+SECTION 3 - VESTING / RELEASE SCHEDULES (initial proposal)
+==============================================================================
+Team & Contributors (2,520,000 STV): 12-month cliff, then 36-month linear.
+  monthly vesting after cliff = 2,520,000 / 36 = 70,000 STV
+  unlocked at month 12 = 0 STV; fully vested at month 48 (12 + 36).
+  unlocked at month 24 = 840,000 STV (33.3% of bucket).
+Early Community (2,100,000 STV): 50% at TGE via verified claim window, 50% linear over 12 months.
+  TGE claimable = 1,050,000 STV; monthly thereafter = 1,050,000 / 12 = 87,500 STV
+  fully vested at month 12; unclaimed after 12-month claim window reverts to Ecosystem & Community (see TOKENOMICS.md).
+Ecosystem & Community (3,150,000 STV): grant-based, governance-approved; release cap = 1/48 of bucket per month = 65,625 STV/month average.
+  minimum deployment horizon = 48 months (4 years).
+Treasury (3,150,000 STV): discretionary under governance + timelock; quarterly budget cap = 1/24 of bucket = 131,250 STV/quarter.
+  minimum deployment horizon = 24 quarters (6 years).
+Liquidity (1,050,000 STV): 70% at TGE for protocol-owned liquidity/market making = 735,000 STV; remaining 315,000 STV linear over 12 months = 26,250 STV/month.
+Security & Research (630,000 STV): 50% milestone-based = 315,000 STV (audits, bounties, on verified milestones); 50% linear over 36 months = 8,750 STV/month.
+Provider Rewards (8,400,000 STV): no vesting in the ordinary sense; released per the Section 2 emission schedule, gated on genuine verified service. Hard cap 8,400,000 STV total, forever.
+
+==============================================================================
+SECTION 4 - STAKING TIERS (initial proposal, governance-adjustable with timelock)
+==============================================================================
+Stake is service-quality collateral. It is NOT a traffic guarantee and NOT a yield promise.
+Tier             Stake STV   % of max supply    % of rewards pool
+Starter                100         0.000476%            0.001190%
+Verified               500         0.002381%            0.005952%
+Professional         2,500         0.011905%            0.029762%
+Enterprise          10,000         0.047619%            0.119048%
+------------------------------------------------------------------------------
+Sum of one stake at every tier = 13,100 STV = 0.062381% of max supply
+
+==============================================================================
+SECTION 5 - DEMAND SCENARIOS (ALL INPUTS ARE ENGINEERING ASSUMPTIONS, NOT MARKET DATA)
+==============================================================================
+Split basis = Net Settleable Revenue (NSR) = gross user billings MINUS assumed external settlement costs. The 85/7/3/3/2 split is applied to NSR. No APY or price appreciation is implied by any figure below.
+
+--- Scenario: LOW (ASSUMED monthly volume 5,000,000 GB at ASSUMED $0.012/GB; ASSUMED external settlement cost 2.0% of gross) ---
+  Gross monthly service revenue G       = 5,000,000 GB x $0.012 = $60,000.00
+  External settlement cost X (assumed) = $1,200.00
+  Net Settleable Revenue N = G - X     = $58,800.00
+  Revenue bucket                     Share    Monthly USD   Annualized USD
+  Provider                             85%      49,980.00       599,760.00
+  Protocol Treasury                     7%       4,116.00        49,392.00
+  Validators                            3%       1,764.00        21,168.00
+  Security & Insurance Reserve          3%       1,764.00        21,168.00
+  Ecosystem Incentives                  2%       1,176.00        14,112.00
+  TOTAL (= N)                         100%      58,800.00       705,600.00
+  Reference provider (ASSUMED 500,000 GB/month, ASSUMED opex $0.002/GB):
+    gross billings to its users      = $6,000.00
+    NSR basis for its traffic        = $5,880.00
+    provider gross earnings (85% NSR)= $4,998.00
+    protocol-side fees on its traffic (15% NSR) = $882.00
+    assumed opex entered by provider = $1,000.00
+    net estimate (gross - opex)      = $3,998.00 (illustrative formula output, NOT a profitability promise)
+
+--- Scenario: MODERATE (ASSUMED monthly volume 25,000,000 GB at ASSUMED $0.010/GB; ASSUMED external settlement cost 2.0% of gross) ---
+  Gross monthly service revenue G       = 25,000,000 GB x $0.010 = $250,000.00
+  External settlement cost X (assumed) = $5,000.00
+  Net Settleable Revenue N = G - X     = $245,000.00
+  Revenue bucket                     Share    Monthly USD   Annualized USD
+  Provider                             85%     208,250.00     2,499,000.00
+  Protocol Treasury                     7%      17,150.00       205,800.00
+  Validators                            3%       7,350.00        88,200.00
+  Security & Insurance Reserve          3%       7,350.00        88,200.00
+  Ecosystem Incentives                  2%       4,900.00        58,800.00
+  TOTAL (= N)                         100%     245,000.00     2,940,000.00
+  Reference provider (ASSUMED 500,000 GB/month, ASSUMED opex $0.002/GB):
+    gross billings to its users      = $5,000.00
+    NSR basis for its traffic        = $4,900.00
+    provider gross earnings (85% NSR)= $4,165.00
+    protocol-side fees on its traffic (15% NSR) = $735.00
+    assumed opex entered by provider = $1,000.00
+    net estimate (gross - opex)      = $3,165.00 (illustrative formula output, NOT a profitability promise)
+
+--- Scenario: HIGH (ASSUMED monthly volume 100,000,000 GB at ASSUMED $0.008/GB; ASSUMED external settlement cost 2.0% of gross) ---
+  Gross monthly service revenue G       = 100,000,000 GB x $0.008 = $800,000.00
+  External settlement cost X (assumed) = $16,000.00
+  Net Settleable Revenue N = G - X     = $784,000.00
+  Revenue bucket                     Share    Monthly USD   Annualized USD
+  Provider                             85%     666,400.00     7,996,800.00
+  Protocol Treasury                     7%      54,880.00       658,560.00
+  Validators                            3%      23,520.00       282,240.00
+  Security & Insurance Reserve          3%      23,520.00       282,240.00
+  Ecosystem Incentives                  2%      15,680.00       188,160.00
+  TOTAL (= N)                         100%     784,000.00     9,408,000.00
+  Reference provider (ASSUMED 500,000 GB/month, ASSUMED opex $0.002/GB):
+    gross billings to its users      = $4,000.00
+    NSR basis for its traffic        = $3,920.00
+    provider gross earnings (85% NSR)= $3,332.00
+    protocol-side fees on its traffic (15% NSR) = $588.00
+    assumed opex entered by provider = $1,000.00
+    net estimate (gross - opex)      = $2,332.00 (illustrative formula output, NOT a profitability promise)
+
+CHECK: all scenario bucket sums equal NSR exactly -> PASS
+
+==============================================================================
+SECTION 6 - FINAL INVARIANT CROSS-CHECKS
+==============================================================================
+  [PASS] Max supply == 21,000,000 STV (immutable)
+  [PASS] Allocation STV sum == 21,000,000
+  [PASS] Allocation percent sum == 100.0
+  [PASS] Revenue split percent sum == 100
+  [PASS] 10-year cumulative emission <= 8,400,000
+  [PASS] Any single-year emission <= 8,400,000
+  [PASS] Emission + reserve == reward pool exactly
+  [PASS] Staking tiers ascending 100/500/2500/10000
+
+END OF MODEL OUTPUT. All scenario figures above are labeled assumptions; nothing here is a market forecast, an APY, or a profitability promise.

@@ -1,0 +1,118 @@
+StarsVPN (STV) — System Architecture Diagram (ASCII only)
+Status: Milestone 1 — design; NOT YET DEPLOYED. All subsystems planned/documented.
+Arrows marked (*) are versioned interfaces (name = <domain>/api|protocol|feed/vN).
+
+Legend:  [D] data plane   [C] control plane   [S] settlement plane
+         ==== plane boundary (hard trust boundary)
+         ---> reads/depends on    <--> bidirectional
+         ~~> NEVER crosses (forbidden data flow)
+
++===========================================================================================+
+|  DATA PLANE  [D] — encrypted user traffic. Control and settlement NEVER see contents.      |
++===========================================================================================+
+|                                                                                             |
+|  +------------------------+        protocol/wire/v1 (*)          +------------------------+ |
+|  | CLIENT APPLICATIONS    |  <--------------------------------->  | NODE RUNTIME           | |
+|  |  [D/C]                 |        protocol/kex/v1 (*)            |  [D + C clients]       | |
+|  |  - Android (Kotlin)     |                                     |  - starsvpn-node (Rust)| |
+|  |  - iOS (Swift)         |        routing/multihop/v1 (*)       |  - journal, quotas      | |
+|  |  - Desktop (Rust)      |  ----> MULTI-HOP ROUTING [D] ------> |  - crash-only recovery | |
+|  |  - kill switch         |        (relay state machine =        |                        | |
+|  +------------------------+          Rattle PoC target)          +------------------------+ |
+|            |                                                        |              |            |
+|            | sdk/client/v1 (*)                                      |              |            |
+|            v                                                        v              |            |
++=============|=========================================================|============|============+
+              |                                                         |            |
+              |  browsing history, DNS, destinations                    |            |
+              |  ~~> NEVER cross into Control or Settlement             |            |
+              |                                                         |            |
++=============|=========================================================|============|============+
+|  CONTROL PLANE  [C] — authenticated discovery, config, coordination. No service has     |
+|  unrestricted access to user traffic; every critical service has independent fallbacks.  |
+|  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  |
+|                                                                                         |
+|  +---------------------+  discovery/api/v1 (*)  +---------------------------+         |
+|  | NODE DISCOVERY      | <--------------------- | PROVIDER MANAGEMENT       |         |
+|  | [C] (Rust DHT)      |                        | [C/S] (Rust + TS web)      |         |
+|  | fallback 1: live DHT|  geo/attest/v1 (*)     | onboarding, attestation,   |         |
+|  | fallback 2: signed   | <--------------------  | listing, operator tooling  |         |
+|  |   snapshots         |  GEO LOCATION VERIFY  +---------------------------+         |
+|  | fallback 3: hardcoded| [C] (Rust + TS)      |        | staking/api/v1 (*)       |
+|  |   bootstrap peers   |  levels: attested /   |        v                         |
+|  +---------------------+   unverified (honest)  |  +---------------------------+     |
+|            |              +---------------------+  | REPUTATION [C] (Rust+TS) |     |
+|            | reputation/feed/v1 (*)               | signed, versioned records |     |
+|            v                                     +---------------------------+     |
+|  +---------------------+  reputation/feed/v1 (*)          ^                        |
+|  | MARKETPLACE         | <-----------------------          | settlement/ledger/v1  |
+|  | [C over S] (TS web) |                                    | (outcomes only)       |
+|  | browse, compare,    |  pricing/engine/v1 (*)            |                       |
+|  | purchase, dispute   | <---- PRICING ENGINE [S core]      |                       |
+|  +---------------------+        (Rust, replayable)          |                       |
+|            | marketplace/api/v1 (*)                                                 |
+|            v                                                                             |
+|  +---------------------+   security/alert/v1 (*)   +---------------------------+     |
+|  | CLIENTS (read view) |                         | SECURITY MONITORING       |     |
+|  +---------------------+                         | [C] (Rust agents + TS)    |     |
+|                                                  | aggregate signals ONLY,   |     |
+|  +---------------------+  explorer/api/v1 (*)    | no user-activity telemetry|     |
+|  | PUBLIC EXPLORER     | <----------------------- +---------------------------+     |
+|  | [C read-only] (TS)  |   consumes: settlement aggregates, reputation,          |
+|  | derived view only   |   staking, governance state                          |
+|  +---------------------+                                                       [C]     |
+|  +------------------------------+   governance/api/v1 (*)  +----------------+  [C/S]  |
+|  | GOVERNANCE [C frontend TS]   | <----------------------> | TOKEN HOLDERS  |         |
+|  | proposals, votes, timelocks  |   execution anchors to    | (voting power) |         |
+|  | authority = parameters only  |   settlement plane        +----------------+         |
+|  +------------------------------+                                                      |
+|  +-----------------------------------------------+  sdk/client/v1, sdk/provider/v1   |
+|  | DEVELOPER INFRASTRUCTURE  [C] (TS + Rust SDKs)|  protocol/* specs + test vectors,  |
+|  | docs portal, SDKs, faucet, compatibility CI    |  content-addressed, mirrored      |
++=======================================================================================+
+              |                                     ^
+              | purchase/open escrow                | settlement facts (counters only)
+              | escrow/api/v1 (*)                   | NO browsing history, DNS,
+              v                                     | destinations EVER on-chain
++=======================================================================================+
+|  SETTLEMENT PLANE  [S] — payments, collateral, staking, financial accounting.           |
+|  Anchored via CHAIN ABSTRACTION (algorithm choice PENDING; PQ migration required;       |
+|  EVM signatures NOT assumed quantum-resistant; no mainnet without authorization).       |
+|  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ |
+|                                                                                         |
+|  +---------------------+ accounting/commit/v1 (*)   +---------------------------+     |
+|  | USAGE ACCOUNTING    | --------------------------> | PAYMENT ESCROW             |     |
+|  | [D->S bridge]       |  signed byte/second        | [S] (Rust)                 |     |
+|  | double-entry meters,|  counters, ids only        | open / settle / refund /   |     |
+|  | the ONLY D->S bridge|                           | dispute; timelock refunds |     |
+|  +---------------------+                           +---------------------------+     |
+|              |                                                 |                       |
+|  +---------------------+  settlement/ledger/v1 (*)             | escrow/api/v1 (*)     |
+|  | SETTLEMENT LEDGER   | <------------------------------------ +                       |
+|  | [S] (Rust)          |   idempotent, replayable batches: netting, payouts, refunds   |
+|  +---------------------+                                                                 |
+|        ^          ^          ^            ^                                               |
+|        |          |          |            |  all chain I/O via blockchain/adapter/v1 (*) |
+|  +-----+----+ +---+------+ +-+--------+ +-+---------+   +---------------------------+   |
+|  | STAKING  | | TOKEN    | | PRICING  | | GOVERNANCE|   | BLOCKCHAIN INTEGRATION    |   |
+|  | [S]      | | SYSTEM   | | ENGINE   | | EXECUTION |   | [S] chain abstraction     |   |
+|  | bonds,   | | [S]      | | [S core] | | [S]        |   | adapters, event index,   |   |
+|  | tiers,   | | supply,  | | quotes   | | timelocked |   | PQ signature swappable;  |   |
+|  | slashing | | fees, PQ | | replay- | | parameter  |   | chain choice PENDING by   |   |
+|  | (gated)  | | sigs     | | able    | | changes    |   | criteria: PQ roadmap,     |   |
+|  +----------+ +----------+ +---------+ +------------+   | decentralization, fees,   |   |
+|     ^ reputation/feed (slashing triggers feed back to Control)          contracts,     |   |
+|     |                                                   | multi-client, maturity     |   |
+|     |                                                   +---------------------------+   |
+|     +--> chain choice is a config change, not a redesign                                |
++=======================================================================================+
+
+Minimal independent testnet (DESIGN ONLY — NOT YET DEPLOYED):
+  9 nodes / 3 regions: 3 providers + 2 relays + 2 discovery seeds (DHT + snapshot)
+  + 1 dev-mode settlement chain + 1 explorer/indexer; kill-one-source drills are
+  acceptance criteria; listings launch as honestly "unverified" geolocation.
+
+Rattle-vs-Rust gate (research only -> production always):
+  Rattle PoC proves a property (parse bounds, state transitions, config validation)
+    -> same wire contract -> shared test vectors -> Rust production implementation.
+  No Rattle code ships in any production binary. No Rattle security audit exists.
