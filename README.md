@@ -81,6 +81,29 @@ with explicit residual-risk dispositions.
 - **Web ecosystem specification (v0.1, planned software)** — the TypeScript
   explorer/marketplace/dashboard/governance surfaces, specified but **not
   implemented**: [EXPLORER_MARKETPLACE_SPEC.md](docs/web/EXPLORER_MARKETPLACE_SPEC.md).
+- **Privacy-plane protocol specs (v0.1-drafts)** — multi-hop onion route
+  construction with per-node visibility contracts and a 70 B/layer nesting
+  budget ([ONION_SPEC.md](docs/protocol/ONION_SPEC.md)), the phased
+  zero-knowledge architecture for ten use cases, most of them honestly
+  deferred beyond phase A ([ZK_SPEC.md](docs/protocol/ZK_SPEC.md)),
+  privacy-preserving identity & authentication with a 13-row linkage audit
+  ([IDENTITY_AUTH_SPEC.md](docs/protocol/IDENTITY_AUTH_SPEC.md)), DNS &
+  metadata leak prevention with three resolver modes
+  ([DNS_PRIVACY_SPEC.md](docs/protocol/DNS_PRIVACY_SPEC.md)), and
+  traffic-analysis defenses with four normative profiles and a
+  billable-vs-wire accounting rule
+  ([TRAFFIC_ANALYSIS_SPEC.md](docs/protocol/TRAFFIC_ANALYSIS_SPEC.md)).
+- **Security & QA program documentation (v0.1-drafts)** — the cross-cutting
+  "what each party can see" matrix, 17 rows × 11 observers
+  ([NODE_VISIBILITY_MATRIX.md](docs/security/NODE_VISIBILITY_MATRIX.md)),
+  [RETENTION_POLICY.md](docs/security/RETENTION_POLICY.md),
+  [INCIDENT_RESPONSE.md](docs/security/INCIDENT_RESPONSE.md),
+  [KNOWN_LIMITATIONS.md](docs/security/KNOWN_LIMITATIONS.md) (14 numbered
+  honest limitations), and the anonymity & leak test program — 21 planned
+  tests covering all 20 program verification questions, **zero executed so
+  far** ([ANONYMITY_TEST_PROGRAM.md](docs/qa/ANONYMITY_TEST_PROGRAM.md)).
+  Batch validation record:
+  [VALIDATION_REPORT_M2.md](docs/qa/VALIDATION_REPORT_M2.md).
 - **Early Milestone-2 scaffolds (in progress, concurrent workstreams)** — a
   Rust production workspace scaffold ([node/rust-production/](node/rust-production/)
   per the repo layout), Rattle PoC sources for the STVP packet parser and session

@@ -6,9 +6,12 @@
 //   parser     - the verified `require` helper (zlib example's shape)
 //   stvp_header- common-header parse/validate/serialize (spec 2.1-2.7)
 //   stvp_replay- 1024-slot sliding replay window (spec 3.5, 4.1)
+//   auth_parser - AUTH_PRESENT/AUTH_RESULT field parse+validate
+//                 (IDENTITY_AUTH_SPEC 5; no crypto here — parsing only)
 //
 // syntax per rattle/examples/zlib/format/src/lib.rt (module declarations)
 
 pub mod parser;
 pub mod stvp_header;
 pub mod stvp_replay;
+pub mod auth_parser;

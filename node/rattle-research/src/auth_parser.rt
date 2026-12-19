@@ -1,0 +1,226 @@
+// AUTH_PRESENT / AUTH_RESULT field-walk parsing in Rattle — StarsVPN research
+// proof-of-concept. This module parses and validates the admission-exchange
+// field layout only; NO cryptography is performed here (signature checks, the
+// Merkle-path validation and the consumed-C set live in the Rust production
+// implementation — Rattle has no crypto library; see RATTLE_FEASIBILITY.md).
+//
+// STATUS: SOURCE-READY, NOT YET COMPILED.
+// The Rattle compiler could not be bootstrapped in the 4 GiB development
+// sandbox (OOM during AnTT compilation; see docs/feasibility/BUILD_LOG_EXCERPT.txt),
+// so no contract in this file has been checked by the verifier yet.
+//
+// Spec: startsvpn/docs/protocol/IDENTITY_AUTH_SPEC.md section 5 (AUTH_PRESENT /
+// AUTH_RESULT field tables) and section 11 (constants summary).
+//
+// Syntax sources, cited per construct (same style as stvp_header.rt):
+//   - fn with named `requires`/`ensures` clauses: rattle/examples/zlib/blocks/src/header.rt
+//   - struct with owned fields: rattle/docs/GUIDE.md "Invariants and models"
+//   - slice pattern `let &[a, b, ..] = s else { return None }`:
+//     rattle/examples/zlib/format/src/zlib.rt
+//   - u64/u16 big-endian conversions: rattle/library/core/src/num/bytes.rt
+//   - const with type ascription: rattle/examples/zlib/blocks/src/block.rt
+//
+// Memory-safety style mirrors the verified zlib decoder: every indexing
+// operation sits behind a length check the compiler must prove, and nothing
+// is copied out before the whole length identity has been checked.
+
+use crate::parser::require;
+
+/// Field layout of AUTH_PRESENT v1 (IDENTITY_AUTH_SPEC 5).
+///   auth_version u16 | session_id [u8;16] | receipt_epoch u64 |
+///   C [u8;32] | spend_pk 1952 B | client_nonce [u8;16] |
+///   sigma ~3309 B | padding var
+/// The Merkle path (<= 32 * 32 B) is carried in a separate length-prefixed
+/// block so the fixed part stays position-independent.
+pub const AUTH_VERSION_V1: u16 = 0x0001;
+
+/// Session ID length (matches TRANSPORT_SPEC 2.1 sid_len).
+pub const SID_LEN: usize = 16;
+
+/// Receipt commitment C length (SHA-512/256 output).
+pub const COMMIT_LEN: usize = 32;
+
+/// ML-DSA-65 public key length (FIPS 204).
+pub const SPEND_PK_LEN: usize = 1952;
+
+/// ML-DSA-65 signature length (FIPS 204).
+pub const SIGMA_LEN: usize = 3309;
+
+/// Fresh application-level anti-replay nonce.
+pub const NONCE_LEN: usize = 16;
+
+/// Merkle membership path cap: 32 levels x 32 B (O(log n), n <= 2^32).
+pub const MERKLE_PATH_LEN: usize = 32 * 32;
+
+/// Fixed part of AUTH_PRESENT before the var-len sigma/padding fields.
+pub const FIXED_AUTH: usize = 2 + SID_LEN + 8 + COMMIT_LEN + SPEND_PK_LEN + NONCE_LEN;
+
+/// Whole-message ceiling for the admission exchange. A full presentation is
+/// ~5.3 KB (IDENTITY_AUTH_SPEC 5) and arrives fragmented on the reliable
+/// plane; the reassembled buffer is bounded at 8 KiB with slack for padding
+/// bucket uniformity (proposal; the production cap is set by the STVP
+/// reassembly bound of 128 KiB, TRANSPORT_SPEC 2.6).
+pub const MAX_AUTH_MSG: usize = 8192;
+
+/// The decoded fixed fields of one AUTH_PRESENT message. Every slice field is
+/// copied out by value so the struct owns its data and no borrow of the input
+/// buffer survives the parse.
+#[derive(Drop)]
+pub struct AuthPresent {
+    pub auth_version: u16,
+    pub sid: [u8; SID_LEN],
+    pub receipt_epoch: u64,
+    pub commit: [u8; COMMIT_LEN],
+    pub spend_pk: [u8; SPEND_PK_LEN],
+    pub client_nonce: [u8; NONCE_LEN],
+    /// Merkle-path bytes (0..=MERKLE_PATH_LEN, multiple of 32).
+    pub merkle_path_len: usize,
+    /// Sigma bytes (exactly SIGMA_LEN for v1).
+    pub sigma_len: usize,
+    /// Total message length consumed (fixed + path + sigma + padding).
+    pub msg_len: usize,
+}
+
+/// Parse the fixed part of AUTH_PRESENT. Returns None (drop, fail-closed per
+/// IDENTITY_AUTH_SPEC 9) on: buffer shorter than the fixed part, version not
+/// v1 (unknown fails closed), path block not a multiple of 32 or over the
+/// cap, sigma not exactly SIGMA_LEN, or total over MAX_AUTH_MSG.
+///
+/// Wire layout after the fixed part (all lengths explicit, no guessing):
+///   u16 path_len | path bytes | sigma bytes | padding to bucket size
+pub fn parse_auth_present(input: &[u8]) -> Option<AuthPresent>
+    ensures { result.is_some() → result.unwrap().msg_len ≤ MAX_AUTH_MSG }
+{
+    // 1. fixed part present
+    let _ = require(input.len() >= FIXED_AUTH + 2 + 2) else { return None };
+
+    // 2. auth_version (u16 BE) — unknown fails closed
+    let auth_version = u16::from_be_bytes([input[0], input[1]]);
+    let _ = require(auth_version == AUTH_VERSION_V1) else { return None };
+
+    // 3. session_id — bind payment authorization to THIS tunnel
+    let mut sid: [u8; SID_LEN] = [0; SID_LEN];
+    let mut i: usize = 2;
+    let mut j: usize = 0;
+    'sid: while j < SID_LEN {
+        sid[j] = input[i + j];
+        j += 1;
+    }
+    i += SID_LEN;
+
+    // 4. receipt_epoch (u64 BE)
+    let mut epoch_bytes: [u8; 8] = [0; 8];
+    j = 0;
+    'ep: while j < 8 {
+        epoch_bytes[j] = input[i + j];
+        j += 1;
+    }
+    let receipt_epoch = u64::from_be_bytes(epoch_bytes);
+    i += 8;
+
+    // 5. receipt commitment C
+    let mut commit: [u8; COMMIT_LEN] = [0; COMMIT_LEN];
+    j = 0;
+    'cm: while j < COMMIT_LEN {
+        commit[j] = input[i + j];
+        j += 1;
+    }
+    i += COMMIT_LEN;
+
+    // 6. spend_pk (ML-DSA-65)
+    let mut spend_pk: [u8; SPEND_PK_LEN] = [0; SPEND_PK_LEN];
+    j = 0;
+    'pk: while j < SPEND_PK_LEN {
+        spend_pk[j] = input[i + j];
+        j += 1;
+    }
+    i += SPEND_PK_LEN;
+
+    // 7. client_nonce
+    let mut client_nonce: [u8; NONCE_LEN] = [0; NONCE_LEN];
+    j = 0;
+    'nc: while j < NONCE_LEN {
+        client_nonce[j] = input[i + j];
+        j += 1;
+    }
+    i += NONCE_LEN;
+
+    // 8. Merkle path block: u16 len, multiple of 32, capped
+    let path_declared = u16::from_be_bytes([input[i], input[i + 1]]) as usize;
+    let _ = require(path_declared <= MERKLE_PATH_LEN) else { return None };
+    let _ = require(path_declared % 32 == 0) else { return None };
+    i += 2;
+    let _ = require(input.len() >= i + path_declared + 2) else { return None };
+
+    // 9. sigma length: u16, exactly SIGMA_LEN for v1
+    let sigma_declared = u16::from_be_bytes([input[i + path_declared],
+                                            input[i + path_declared + 1]]) as usize;
+    let _ = require(sigma_declared == SIGMA_LEN) else { return None };
+
+    // 10. total within the reassembly bound; padding fills the rest
+    let msg_len = i + path_declared + 2 + sigma_declared;
+    let _ = require(input.len() >= msg_len) else { return None };
+    let _ = require(msg_len <= MAX_AUTH_MSG) else { return None };
+
+    Some(AuthPresent {
+        auth_version,
+        sid,
+        receipt_epoch,
+        commit,
+        spend_pk,
+        client_nonce,
+        merkle_path_len: path_declared,
+        sigma_len: sigma_declared,
+        msg_len,
+    })
+}
+
+/// Parse AUTH_RESULT (provider answer). Layout: status u8 | receipt_epoch_ack
+/// u64 | provider_challenge [u8;16]. Any status other than 0x01 (ACCEPT) is
+/// treated by the caller as a generic refusal — fail-closed, no partial
+/// admission (IDENTITY_AUTH_SPEC 5 step 4).
+pub const AUTH_ACCEPT: u8 = 0x01;
+pub const AUTH_REJECT: u8 = 0x00;
+
+/// Fixed length of AUTH_RESULT.
+pub const AUTH_RESULT_LEN: usize = 1 + 8 + NONCE_LEN;
+
+/// The decoded AUTH_RESULT.
+#[derive(Drop)]
+pub struct AuthResult {
+    pub status: u8,
+    pub receipt_epoch_ack: u64,
+    pub provider_challenge: [u8; NONCE_LEN],
+}
+
+/// Parse AUTH_RESULT. Returns None if the buffer is shorter than the fixed
+/// length. The status byte is returned as-is; interpretation (accept vs
+/// generic reject) belongs to the session layer.
+pub fn parse_auth_result(input: &[u8]) -> Option<AuthResult>
+    ensures { result.is_some() → input.len() ≥ AUTH_RESULT_LEN }
+{
+    let _ = require(input.len() >= AUTH_RESULT_LEN) else { return None };
+
+    let status = input[0];
+
+    let mut epoch_bytes: [u8; 8] = [0; 8];
+    let mut j: usize = 0;
+    'ep: while j < 8 {
+        epoch_bytes[j] = input[1 + j];
+        j += 1;
+    }
+    let receipt_epoch_ack = u64::from_be_bytes(epoch_bytes);
+
+    let mut provider_challenge: [u8; NONCE_LEN] = [0; NONCE_LEN];
+    j = 0;
+    'pc: while j < NONCE_LEN {
+        provider_challenge[j] = input[9 + j];
+        j += 1;
+    }
+
+    Some(AuthResult {
+        status,
+        receipt_epoch_ack,
+        provider_challenge,
+    })
+}

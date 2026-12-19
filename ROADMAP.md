@@ -16,7 +16,14 @@ Companion documents:
 [RATTLE_FEASIBILITY.md](docs/feasibility/RATTLE_FEASIBILITY.md) (language gate),
 [TOKENOMICS.md](docs/tokenomics/TOKENOMICS.md) /
 [ECONOMICS.md](docs/tokenomics/ECONOMICS.md) (token & payment design),
-[EXPLORER_MARKETPLACE_SPEC.md](docs/web/EXPLORER_MARKETPLACE_SPEC.md) (web surfaces).
+[EXPLORER_MARKETPLACE_SPEC.md](docs/web/EXPLORER_MARKETPLACE_SPEC.md) (web surfaces),
+[ONION_SPEC.md](docs/protocol/ONION_SPEC.md) /
+[ZK_SPEC.md](docs/protocol/ZK_SPEC.md) /
+[IDENTITY_AUTH_SPEC.md](docs/protocol/IDENTITY_AUTH_SPEC.md) /
+[DNS_PRIVACY_SPEC.md](docs/protocol/DNS_PRIVACY_SPEC.md) /
+[TRAFFIC_ANALYSIS_SPEC.md](docs/protocol/TRAFFIC_ANALYSIS_SPEC.md) (privacy-plane specs),
+[ANONYMITY_TEST_PROGRAM.md](docs/qa/ANONYMITY_TEST_PROGRAM.md) /
+[VALIDATION_REPORT_M2.md](docs/qa/VALIDATION_REPORT_M2.md) (QA program & batch record).
 
 ---
 
@@ -151,6 +158,13 @@ wire spec draft available to derive vectors from.
   [RATTLE_FEASIBILITY.md §6](docs/feasibility/RATTLE_FEASIBILITY.md)). No
   correctness claim is made until they are compiled and run against vectors on
   adequate hardware.
+- **Privacy-plane & QA documentation (authored in this phase)** — the onion
+  routing, ZK, identity/auth, DNS-leak and traffic-analysis specs, the node
+  visibility matrix, retention/incident/limitations policies, the 21-test
+  anonymity program (all planned, none run), and the batch validation record
+  ([VALIDATION_REPORT_M2.md](docs/qa/VALIDATION_REPORT_M2.md)). The Rattle
+  research sources gained an `auth_parser` field-walk module
+  (`node/rattle-research/src/auth_parser.rt`, source-ready, not compiled).
 - **Pure Kotlin Android scaffold** (`clients/android-kotlin/`) — project
   skeleton (no Flutter/RN/WebView engine, no Rust-JNI hidden core, per the
   language policy); no VPN functionality.
