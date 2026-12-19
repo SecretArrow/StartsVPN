@@ -91,12 +91,12 @@ jobs:
       - name: Verify research tree is non-empty
         run: |
           set -euo pipefail
-          if compgen -G "node/rattle-research/*.rt" > /dev/null; then
+          if compgen -G "node/rattle-research/**/*.rt" > /dev/null; then
             echo "Found Rattle sources:"
-            compgen -G "node/rattle-research/*.rt" || true
+            compgen -G "node/rattle-research/**/*.rt" || true
             find node/rattle-research -name '*.rt' | head -20
           else
-            echo "::warning::No node/rattle-research/*.rt files present yet. Nothing to proof-check; job succeeds trivially. This is the expected state until the Rattle research track lands sources."
+            echo "::warning::No node/rattle-research/**/*.rt files present yet. Nothing to proof-check; job succeeds trivially. This is the expected state until the Rattle research track lands sources."
           fi
 
       - name: Install Rust toolchain (bootstrap prerequisite)

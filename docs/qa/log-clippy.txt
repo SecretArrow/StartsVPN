@@ -1,0 +1,73 @@
+    Checking starsvpn-protocol-wire v0.1.0 (/home/z/my-project/startsvpn/node/rust-production/crates/protocol-wire)
+warning: manual `!RangeInclusive::contains` implementation
+  --> crates/protocol-wire/src/framing.rs:85:8
+   |
+85 |     if len < FRAME_LEN_MIN || len > MAX_PACKET {
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: use: `!(FRAME_LEN_MIN..=MAX_PACKET).contains(&len)`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#manual_range_contains
+   = note: `#[warn(clippy::manual_range_contains)]` on by default
+
+error: left-hand side of `&&` operator has no effect
+   --> crates/protocol-wire/src/header.rs:322:12
+    |
+322 |         if packet_len < MIN_PACKET && packet_len < FIXED_HEADER_LEN {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: `if `packet_len < FIXED_HEADER_LEN` evaluates to true, packet_len < MIN_PACKET` will always evaluate to true as well
+   --> crates/protocol-wire/src/header.rs:322:12
+    |
+322 |         if packet_len < MIN_PACKET && packet_len < FIXED_HEADER_LEN {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#redundant_comparisons
+    = note: `#[deny(clippy::redundant_comparisons)]` on by default
+
+warning: the loop variable `dst` is used to index `shifted`
+   --> crates/protocol-wire/src/replay.rs:214:20
+    |
+214 |         for dst in 0..lanes {
+    |                    ^^^^^^^^
+    |
+note: for this index operation
+   --> crates/protocol-wire/src/replay.rs:227:21
+    |
+227 |                     shifted[dst] |= self.bitmap[src - 1] >> (64 - bit_shift);
+    |                     ^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_range_loop
+    = note: `#[warn(clippy::needless_range_loop)]` on by default
+help: consider using an iterator and `.enumerate()`
+    |
+214 -         for dst in 0..lanes {
+214 +         for (dst, <item>) in shifted.iter_mut().enumerate().take(lanes) {
+    |
+
+warning: `starsvpn-protocol-wire` (lib) generated 2 warnings
+error: could not compile `starsvpn-protocol-wire` (lib) due to 1 previous error; 2 warnings emitted
+warning: build failed, waiting for other jobs to finish...
+warning: useless use of `vec!`
+   --> crates/protocol-wire/src/framing.rs:129:31
+    |
+129 |         let f1 = encode_frame(&vec![1u8; 48]).expect("e1");
+    |                               ^^^^^^^^^^^^^^ help: you can use a slice directly: `&[1u8; 48]`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#useless_vec
+    = note: `#[warn(clippy::useless_vec)]` on by default
+
+warning: useless use of `vec!`
+   --> crates/protocol-wire/src/framing.rs:130:31
+    |
+130 |         let f2 = encode_frame(&vec![2u8; 64]).expect("e2");
+    |                               ^^^^^^^^^^^^^^ help: you can use a slice directly: `&[2u8; 64]`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#useless_vec
+
+warning: useless use of `vec!`
+   --> crates/protocol-wire/src/framing.rs:158:30
+    |
+158 |         assert!(encode_frame(&vec![0u8; 0]).is_err());
+    |                              ^^^^^^^^^^^^^ help: you can use a slice directly: `&[0u8; 0]`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#useless_vec
+
+warning: `starsvpn-protocol-wire` (lib test) generated 5 warnings (2 duplicates)
+error: could not compile `starsvpn-protocol-wire` (lib test) due to 1 previous error; 5 warnings emitted

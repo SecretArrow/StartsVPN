@@ -1,0 +1,16 @@
+[package]
+name = "starsvpn-node"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "StarsVPN STVP node binary — research scaffold: config, banner, wire self-check (no transport I/O yet)"
+
+[[bin]]
+name = "starsvpn-node"
+path = "src/main.rs"
+
+[dependencies]
+starsvpn-protocol-wire = { path = "../protocol-wire" }
+
+[dev-dependencies]

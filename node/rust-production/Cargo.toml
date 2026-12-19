@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/protocol-wire",
+    "crates/node",
+    "crates/cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+# Intentionally empty: the STVP wire format needs no cryptography for
+# parsing, so the workspace builds with zero external crates (TRANSPORT_SPEC
+# §9.1 keeps validation allocation-free and dependency-free by design).
+
+[profile.release]
+opt-level = 2
+debug = false
+
+[profile.dev]
+opt-level = 0
+debug = true

@@ -1,0 +1,19 @@
+# Rust build artifacts (cargo target dirs are 100+ MiB of machine-local output)
+**/target/
+
+# Android / Gradle build outputs
+.gradle/
+**/build/
+*.apk
+*.aab
+
+# Signing material must never be committed
+*.jks
+*.keystore
+*.pem
+*.key
+*.p12
+
+# Local editor / OS junk
+.DS_Store
+*.swp

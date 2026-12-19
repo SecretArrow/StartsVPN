@@ -1,0 +1,4 @@
+   Compiling starsvpn-protocol-wire v0.1.0 (/home/z/my-project/startsvpn/node/rust-production/crates/protocol-wire)
+   Compiling starsvpn-node v0.1.0 (/home/z/my-project/startsvpn/node/rust-production/crates/node)
+   Compiling starsvpn-cli v0.1.0 (/home/z/my-project/startsvpn/node/rust-production/crates/cli)
+    Finished `release` profile [optimized] target(s) in 1.62s

@@ -1,0 +1,20 @@
+[package]
+name = "starsvpn-protocol-wire"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "STVP v1 wire format: header parse/encode, replay window, fragmentation, TCP framing (zero external dependencies)"
+
+[lib]
+name = "starsvpn_protocol_wire"
+path = "src/lib.rs"
+
+[dependencies]
+# Deliberately empty. The wire format needs no crypto to parse (TRANSPORT_SPEC
+# §9.1 keeps validation allocation-free), so this crate builds and tests with
+# zero external dependencies — no registry access required.
+
+[dev-dependencies]
+# Tests use the in-tree mini JSON reader (tests/mini_json.rs) to load the
+# shared vector corpus without pulling serde.

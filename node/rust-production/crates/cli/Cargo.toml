@@ -1,0 +1,14 @@
+[package]
+name = "starsvpn-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "StarsVPN STVP wire inspection CLI: encode/decode packets, selftest, run the shared vector corpus"
+
+[[bin]]
+name = "starsvpn-cli"
+path = "src/main.rs"
+
+[dependencies]
+starsvpn-protocol-wire = { path = "../protocol-wire" }

@@ -113,12 +113,15 @@ Each subsystem entry gives responsibility, interfaces exposed/consumed
 | 19 | Public explorer | Control (read-only) | TypeScript |
 | 20 | Developer infrastructure | Control (external) | TypeScript + Rust |
 
-### 3.1 VPN transport protocol (STV-Wire)
+### 3.1 VPN transport protocol (STVP)
+
+Protocol name: "STVP" (StarsVPN Transport Protocol); earlier drafts used
+"STV-Wire" — treat STVP as canonical.
 
 **Responsibility.** Define the packet format, PQ handshake (KEM-based key
 establishment), per-session stream AEAD framing, replay protection, and
 keepalive/teardown semantics for the encrypted tunnel. Every byte crossing the
-data plane is STV-Wire ciphertext.
+data plane is STVP ciphertext.
 
 **Interfaces.** Exposes `protocol/wire/v1` (framing spec + test vectors).
 Consumes `protocol/kex/v1` (PQ KEM algorithm negotiation) and

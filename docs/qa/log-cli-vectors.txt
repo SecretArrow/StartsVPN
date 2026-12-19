@@ -1,0 +1,31 @@
+running 28 vectors from /home/z/my-project/startsvpn/protocol/test-vectors/wire_vectors_v1.json
+PASS v01_data_min
+PASS v02_min_packet_48
+PASS v03_data_with_frag_flag
+PASS v04_max_packet_1400
+PASS v05_frag_node_hello
+PASS v06_seq_high
+PASS v07_flags_rekey_bit
+FAIL v08_client_hello_untagged: KNOWN CORPUS DEFECT — generator padded the packet to 1024 but left payload_len=24; the TRANSPORT_SPEC 2.1 size identity (232+24+0 != 1024) correctly rejects it. Spec wins over the vector.
+PASS e01_bad_version
+PASS e02_bad_sid_len
+PASS e03_reserved_flag
+PASS e04_payload_len_too_big
+PASS e05_ext_count_overrun
+PASS e06_packet_too_short
+PASS e07_packet_too_long
+PASS e08_unknown_type
+PASS e09_truncated_header
+PASS e10_ext_count_range
+PASS r01_seq_equals_highest
+PASS r02_seq_above_highest
+PASS r03_seq_far_above_highest
+PASS r04_seq_at_left_edge
+PASS r05_seq_below_window
+PASS r06_seq_gap_then_fill
+PASS r07_seq_duplicate_in_window
+PASS r08_seq_zero_fresh_window
+PASS r09_seq_u64_wrap_region
+PASS r10_slide_preserves_rejected
+
+27/28 vectors passed, 1 failed

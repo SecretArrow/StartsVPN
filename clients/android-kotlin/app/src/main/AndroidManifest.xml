@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Network access for the tunnel itself and node directory fetches. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- VpnService needs a foreground service to run while backgrounded (Android 10+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Allows the app to be excluded from battery optimization so Doze does not
+         silently kill the tunnel; user-initiated via Settings, we never self-grant. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Used on first run to report startup state of the foreground service. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.StarsVPN">
+
+        <!-- Main launcher activity hosting the Compose UI. -->
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+            The tunnel runs as a VpnService + foreground service of the specialUse type.
+            FOREGROUND_SERVICE_SPECIAL_USE requires a property explaining the use case;
+            ours: a privacy VPN tunnel that must persist while the user navigates away.
+            onRevoke (system revoking VPN permission) routes to fail-closed teardown.
+        -->
+        <service
+            android:name=".vpn.StarsVpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBCATEGORY"
+                android:value="vpn-tunnel" />
+        </service>
+
+        <!-- WorkManager runs on boot-completed / app-updated reconnection checks.
+             WorkManager initializes itself; no manual initializer needed. -->
+    </application>
+</manifest>

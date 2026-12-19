@@ -192,17 +192,19 @@ jobs:
           # Dependabot / dependency review on PRs.
           dependency-graph: submit-and-verify
           cache-read-only: ${{ github.event_name == 'pull_request' }}
-
-      - name: Gradle wrapper validation
-        uses: gradle/actions/wrapper-validation@v4
+          # The Gradle wrapper JAR is intentionally NOT committed (binary
+          # artifact policy, see clients/android-kotlin/README.md); the
+          # version catalog proposes Gradle 8.10.2, so install that rather
+          # than validate a missing wrapper.
+          gradle-version: '8.10.2'
 
       - name: assembleDebug
         working-directory: clients/android-kotlin
-        run: ./gradlew --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug
 
       - name: Unit tests
         working-directory: clients/android-kotlin
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: gradle --no-daemon testDebugUnitTest
 
   # ---------------------------------------------------------------
   # Docs structure lint. Small python script checked into scripts/ci/.

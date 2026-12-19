@@ -89,7 +89,7 @@
         "header_len": 42,
         "packet_len": 66
       },
-      "note": "Fragmentable NODE_HELLO carrying a 7-byte FRAGMENT_INFO extension (index 1 of 3)."
+      "note": "Fragmentable NODE_HELLO carrying an 8-byte FRAGMENT_INFO extension (index 1 of 3)."
     },
     {
       "name": "v06_seq_high",

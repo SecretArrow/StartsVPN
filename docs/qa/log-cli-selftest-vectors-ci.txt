@@ -1,0 +1,15 @@
+starsvpn-cli selftest — STVP wire v1
+
+replay  seq=5000   want accept_slide   got accept_slide   PASS
+replay  seq=5000   want reject_replay  got reject_replay  PASS
+replay  seq=5001   want accept_slide   got accept_slide   PASS
+replay  seq=5001   want reject_replay  got reject_replay  PASS
+replay  seq=5000   want reject_replay  got reject_replay  PASS
+replay  seq=3978   want accept_mark    got accept_mark    PASS
+replay  seq=3977   want reject_stale   got reject_stale   PASS
+framing roundtrip 48 B                 PASS
+framing reject len 1401               PASS
+fragment validator happy path          PASS
+fragment reassembly 2-chunk            PASS
+
+selftest: ALL PASS

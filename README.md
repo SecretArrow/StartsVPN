@@ -53,6 +53,16 @@ with explicit residual-risk dispositions.
   PQ transport protocol, with a shared interop test-vector plan:
   [TRANSPORT_SPEC.md](docs/protocol/TRANSPORT_SPEC.md),
   [TEST_VECTORS_PLAN.md](docs/protocol/TEST_VECTORS_PLAN.md).
+- **Control- and settlement-plane protocol specs (v0.1-drafts)** — design
+  documentation only, nothing implemented:
+  [DISCOVERY_SPEC.md](docs/protocol/DISCOVERY_SPEC.md) (signed node
+  discovery, capability caps),
+  [STAKING_SPEC.md](docs/protocol/STAKING_SPEC.md) (collateral tiers,
+  slashing, no-APY rule),
+  [SETTLEMENT_SPEC.md](docs/protocol/SETTLEMENT_SPEC.md) (escrow,
+  streaming micropayments, the 85/7/3/3/2 batch split),
+  [REPUTATION_SPEC.md](docs/protocol/REPUTATION_SPEC.md) (attestation-fed
+  scoring, k-anonymity floors).
 - **Security threat model (v1.0)** — 32-entry threat register, mandated
   algorithm baseline, crypto-agility migration plan, and verification-honesty
   rules: [THREAT_MODEL.md](docs/security/THREAT_MODEL.md).
@@ -72,13 +82,17 @@ with explicit residual-risk dispositions.
   explorer/marketplace/dashboard/governance surfaces, specified but **not
   implemented**: [EXPLORER_MARKETPLACE_SPEC.md](docs/web/EXPLORER_MARKETPLACE_SPEC.md).
 - **Early Milestone-2 scaffolds (in progress, concurrent workstreams)** — a
-  Rust production workspace scaffold (`node/rust-production/` per the repo
-  layout), Rattle PoC sources for the STVP packet parser and session state
-  machine (`node/rattle-research/`, authored as `.rt` sources, **not compiled
-  in this environment** — see the feasibility report's build analysis), a pure
-  Kotlin Android scaffold (`clients/android-kotlin/`), and CI workflow
-  definitions (`.github/workflows/`). These are scaffolds: they do not run,
-  and none of them constitutes working VPN software.
+  Rust production workspace scaffold ([node/rust-production/](node/rust-production/)
+  per the repo layout), Rattle PoC sources for the STVP packet parser and session
+  state machine ([node/rattle-research/](node/rattle-research/), authored as
+  `.rt` sources, **not compiled in this environment** — see the feasibility
+  report's build analysis), a pure Kotlin Android scaffold
+  ([clients/android-kotlin/](clients/android-kotlin/), status in
+  [ANDROID_STATUS.md](docs/clients/ANDROID_STATUS.md)), and CI workflow
+  definitions (`.github/workflows/`, documented in
+  [PIPELINES.md](docs/ci/PIPELINES.md); supply-chain policy in
+  [SUPPLY_CHAIN.md](docs/security/SUPPLY_CHAIN.md)). These are scaffolds:
+  they do not run, and none of them constitutes working VPN software.
 
 **What does *not* exist:** any deployed node, client, marketplace, explorer or
 chain integration; any testnet or mainnet; the STV token or any contract; any
@@ -95,7 +109,7 @@ signed byte/duration accounting commitments). Twenty subsystems:
 
 | # | Subsystem | Plane | Language |
 |---:|---|---|---|
-| 1 | VPN transport protocol (STVP / STV-Wire) | Data | Rattle PoC → Rust (wire) |
+| 1 | VPN transport protocol (STVP; "STV-Wire" in earlier drafts) | Data | Rattle PoC → Rust (wire) |
 | 2 | Node runtime | Data + Control | Rust (Rattle PoCs) |
 | 3 | Provider management | Control + Settlement | Rust node + TS web |
 | 4 | Client applications | Data + Control | Kotlin / Swift / Rust |

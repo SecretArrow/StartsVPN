@@ -1,0 +1,132 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests src/main.rs (target/debug/build/starsvpn-cli/3f6d340e67fa11be/out/starsvpn_cli-3f6d340e67fa11be)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/starsvpn-node/1970df8f5d9a8678/out/starsvpn_node-1970df8f5d9a8678)
+
+running 3 tests
+test config::tests::bad_line_reports_number ... ok
+test config::tests::comment_hash_inside_quotes_survives ... ok
+test config::tests::parses_node_config_shape ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/starsvpn-protocol-wire/65fac9612dcc5298/out/starsvpn_protocol_wire-65fac9612dcc5298)
+
+running 18 tests
+test fragment::tests::byte_cap_evicts_before_storing ... ok
+test fragment::tests::eight_group_cap_evicts_oldest ... ok
+test fragment::tests::frag_info_roundtrip ... ok
+test fragment::tests::gc_drops_idle_groups ... ok
+test framing::tests::multiple_frames_one_buffer ... ok
+test fragment::tests::reassemble_two_chunks ... ok
+test framing::tests::roundtrip_one_frame ... ok
+test framing::tests::wrong_frame_type_rejected ... ok
+test framing::tests::zero_and_oversized_len_rejected ... ok
+test header::tests::flags_predicates ... ok
+test framing::tests::partial_input_buffers ... ok
+test header::tests::only_node_hello_is_fragmentable ... ok
+test header::tests::tag_absent_only_for_client_hello ... ok
+test replay::tests::first_packet_anchors_anywhere ... ok
+test header::tests::type_codes_are_bidirectional ... ok
+test replay::tests::near_u64_max_is_arithmetic ... ok
+test replay::tests::slide_clears_skipped ... ok
+test replay::tests::window_edges_per_spec ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fragment.rs (target/debug/build/starsvpn-protocol-wire/7ce04379a6014ada/out/fragment-7ce04379a6014ada)
+
+running 6 tests
+test eight_groups_then_eviction_clock_driven ... ok
+test chunk_budget_1342_is_the_wire_ceiling ... ok
+test frag_rules_reject_bad_metadata ... ok
+test node_hello_three_fragments_reassemble ... ok
+test out_of_order_fragments_still_complete ... ok
+test reassembly_byte_cap_128kib_holds ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/framing.rs (target/debug/build/starsvpn-protocol-wire/f1b1148a15eaf9bf/out/framing-f1b1148a15eaf9bf)
+
+running 5 tests
+test max_frame_len_1400_accepted ... ok
+test poisoned_stream_fails_closed ... ok
+test three_drips_with_trailing_partial ... ok
+test zero_len_frame_rejected_even_midstream ... ok
+test stream_split_at_every_boundary ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/header_roundtrip.rs (target/debug/build/starsvpn-protocol-wire/f7f42b6773f5220c/out/header_roundtrip-f7f42b6773f5220c)
+
+running 8 tests
+test boundary_47_48 ... ok
+test boundary_1400_1401 ... ok
+test eight_extensions_parse_nine_fail ... ok
+test client_hello_has_no_tag ... ok
+test extensions_shape_header_len ... ok
+test roundtrip_every_field ... ok
+test unknown_ext_types_are_skipped_not_rejected ... ok
+test roundtrip_all_types_and_zero_payload ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/malformed.rs (target/debug/build/starsvpn-protocol-wire/ea4613194fbe2b3d/out/malformed-ea4613194fbe2b3d)
+
+running 10 tests
+test bad_version ... ok
+test bad_sid_len ... ok
+test duplicate_ext ... ok
+test ext_walk_overrun ... ok
+test frag_on_data ... ok
+test invalid_ext_count ... ok
+test payload_overrun_size_identity ... ok
+test reserved_flag_bits ... ok
+test truncated ... ok
+test unknown_type ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/mini_json.rs (target/debug/build/starsvpn-protocol-wire/06cf7f364c1b19d4/out/mini_json-06cf7f364c1b19d4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/replay_semantics.rs (target/debug/build/starsvpn-protocol-wire/7498ad89e153142c/out/replay_semantics-7498ad89e153142c)
+
+running 11 tests
+test classification_is_side_effect_free ... ok
+test empty_window_accepts_first_packet_at_any_seq ... ok
+test gaps_fill_once_then_replay ... ok
+test left_edge_boundary_is_exactly_1023_back ... ok
+test near_u64_max_wrap_safe ... ok
+test right_edge_duplicate_rejected ... ok
+test slide_clears_skipped_bits ... ok
+test slide_clears_skipped_bits_exact ... ok
+test slide_preserves_and_expires_rejections ... ok
+test verdict_strings_match_corpus_vocabulary ... ok
+test in_order_stream_all_slide ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vectors_json.rs (target/debug/build/starsvpn-protocol-wire/e12dd535296b86c2/out/vectors_json-e12dd535296b86c2)
+
+running 3 tests
+test all_replay_vectors ... ok
+test all_wire_vectors ... ok
+test v08_is_a_documented_corpus_defect ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests starsvpn_protocol_wire
+
+running 1 test
+test crates/protocol-wire/src/lib.rs - (line 28) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+

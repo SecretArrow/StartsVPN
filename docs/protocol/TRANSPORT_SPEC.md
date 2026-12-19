@@ -144,7 +144,7 @@ Unknown type codes MUST be dropped without response (a rate-limited `CONNECTION_
 
 ### 2.6 Fragmentation rules
 
-Fragmentation applies only to fragmentable types (`NODE_HELLO` today) and works at the **plaintext message level**: the sender serializes the full message, splits it into chunks of ≤ 1352 plaintext bytes, and wraps each chunk as an independent, fully AEAD-protected STVP packet with flag `FRAG` and a `FRAGMENT_INFO` extension (type 0x01, 7 bytes: u32 `frag_id` CSPRNG, u8 `frag_index`, u8 `frag_total`, u16 `frag_offset`).
+Fragmentation applies only to fragmentable types (`NODE_HELLO` today) and works at the **plaintext message level**: the sender serializes the full message, splits it into chunks of ≤ 1352 plaintext bytes, and wraps each chunk as an independent, fully AEAD-protected STVP packet with flag `FRAG` and a `FRAGMENT_INFO` extension (type 0x01, 8 bytes: u32 `frag_id` CSPRNG, u8 `frag_index`, u8 `frag_total`, u16 `frag_offset`).
 
 Receiver rules (all checked before any allocation beyond fixed-size scratch):
 
@@ -159,7 +159,7 @@ Receiver rules (all checked before any allocation beyond fixed-size scratch):
 
 | Type | Name | Length | Content |
 |---|---|---|---|
-| 0x01 | `FRAGMENT_INFO` | 7 | u32 frag_id, u8 index, u8 total, u16 offset (Section 2.6). |
+| 0x01 | `FRAGMENT_INFO` | 8 | u32 frag_id, u8 index, u8 total, u16 offset (Section 2.6). |
 | 0x02 | `PADDING` | 0–255 | All-zero bytes; forces uniform packet sizes (bounds amplification, shapes traffic). Receiver MUST NOT act on the length. |
 | 0x03 | `COOKIE` | 16–32 | Server-issued HMAC under a rotating server key, `HMAC-SHA-512-384(server_key, client_ip ‖ client_nonce ‖ unix_minute)`; required by servers under load (Section 3.6). |
 | 0x04 | `PROFILE_ECHO` | 8 | SHA-512/384 truncated transcript hash of the offered/chosen profile lists, mirrored in `NODE_HELLO` (belt-and-braces for downgrade display). |
