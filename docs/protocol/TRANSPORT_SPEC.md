@@ -167,6 +167,8 @@ Receiver rules (all checked before any allocation beyond fixed-size scratch):
 
 Extension values are inside the AAD (the whole header is AAD), so they cannot be tampered with silently; but their **content is public** — no extension may carry secret material.
 
+**Unknown extension types (normative).** A receiver MUST skip extension records whose `ext_type` it does not recognize, continuing the walk with the next record; it MUST NOT reject the packet for that reason alone. Two rules keep this safe: (1) duplicates of a *known* type are still a protocol violation (drop), per the fail-closed rule in 2.1; (2) since ext content is public AAD material, an unrecognized record adds no executable semantics — skipping it cannot enable downgrade or route injection. Forward-compatibility note: onion-route control extensions (0x06 `CIRCUIT_ROLE`, 0x07 `ROUTE_BINDING`, 0x08 `ROUTE_MAC` — see `ONION_SPEC.md` §4.1) rely on this rule so that single-hop nodes ignore onion control data they are not a party to.
+
 ### 2.8 Error codes and secure termination
 
 `CONNECTION_CLOSE` payload: u16 `error_code`, u8 `reason_len`, `reason_len` bytes of UTF-8 (≤ 200 bytes; MUST NOT contain identifiers, addresses, or key material). After sending `CONNECTION_CLOSE`, the sender MUST NOT send further packets on the session; the receiver responds with `CONNECTION_CLOSE` (echoing `NO_ERROR` if it initiated nothing) or drops after 3×PTO, then destroys state. The receiver MUST NOT echo an error code different from its own local condition if that would disclose internal state — pre-authentication failures use the generic `HANDSHAKE_FAILED` (0x0200) with empty reason (Section 7.8 covers oracle discipline).
